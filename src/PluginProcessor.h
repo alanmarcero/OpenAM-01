@@ -73,6 +73,19 @@ public:
     std::vector<f5::Program> userPrograms;
     static juce::File programFolder();
     void loadUserPrograms();
+    /* the folder read again (after an import): the sound playing keeps its number */
+    void rescanUser()
+    {
+        auto cur = getProgramName(program);
+        loadUserPrograms();
+        if (getProgramName(program) != cur)
+            for (int i = programCount(); --i >= 0;)
+                if (getProgramName(i) == cur) {
+                    program = i;
+                    break;
+                }
+        updateHostDisplay(ChangeDetails().withProgramChanged(true));
+    }
     int writeProgram(const juce::String &name);
     /* LOAD SYX: a Take 5's .syx into the user's programs (one file each, in the file's order); how many, -1: none */
     int importSyx(const juce::File &syx);
