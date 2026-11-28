@@ -30,7 +30,12 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 12.0; }
 
-    int getNumPrograms() override { return f5::NFACTORY + (int)userPrograms.size(); }
+    /* A VST3 host (Cubase, FL Studio) sizes its program parameter when the plugin opens: a patch saved later lay
+     * past that size, so the host answered the save with another patch. The VST3 host is told a fixed number
+     * of slots instead; the slots past the real patches are empty. */
+    static constexpr int HOST_PROGRAMS = 1024;
+    int getNumPrograms() override { return wrapperType == wrapperType_VST3 ? juce::jmax(HOST_PROGRAMS, programCount()) : programCount(); }
+    int programCount() const { return f5::NFACTORY + (int)userPrograms.size(); }
     int getCurrentProgram() override { return program; }
     void setCurrentProgram(int index) override;
     const juce::String getProgramName(int index) override;

@@ -706,7 +706,7 @@ int Panel::bankOf(int pr) const { return pr < NFACTORY ? pr / 16 : (pr - NFACTOR
 
 void Panel::gotoProgram(int index)
 {
-    if (index < 0 || index >= proc.getNumPrograms())
+    if (index < 0 || index >= proc.programCount())
         return;
     proc.setCurrentProgram(index);
     bank = bankOf(index);
@@ -885,7 +885,7 @@ void Panel::valueTurn(int d)
             proc.setValue(shownParam, proc.value(shownParam) + d * (range > 300 ? 4 : 1));
             shownAt = juce::Time::getMillisecondCounterHiRes() * 0.001;
         } else
-            gotoProgram(((proc.getCurrentProgram() + d) % proc.getNumPrograms() + proc.getNumPrograms()) % proc.getNumPrograms());
+            gotoProgram(((proc.getCurrentProgram() + d) % proc.programCount() + proc.programCount()) % proc.programCount());
         return;
     }
     if (page == P_SEQ)
@@ -939,7 +939,7 @@ void Panel::programMenu(juce::Rectangle<int> screen)
     }
     m.addSeparator();
     m.addSectionHeader("YOUR PROGRAMS");
-    for (int i = NFACTORY; i < proc.getNumPrograms(); i++)
+    for (int i = NFACTORY; i < proc.programCount(); i++)
         m.addItem(i + 1, "U" + juce::String(i - NFACTORY + 1).paddedLeft('0', 2) + "   " + proc.getProgramName(i), true,
                   i == proc.getCurrentProgram());
     if (proc.userPrograms.empty())
@@ -1167,7 +1167,7 @@ void Panel::build()
         /* over the display: the program before, the next one (through the factory's and yours, round) */
         auto step = [this](int d) {
             return [this, d] {
-                int n = proc.getNumPrograms();
+                int n = proc.programCount();
                 if (n > 0)
                     gotoProgram((proc.getCurrentProgram() + d + n) % n);
             };
