@@ -92,7 +92,7 @@ const Program &Fake5Processor::storedProgram() const
 
 void Fake5Processor::setCurrentProgram(int index)
 {
-    if (index < 0 || index >= getNumPrograms())
+    if (index < 0 || index >= programCount())
         return;
     program = index;
     compare = false;
@@ -104,7 +104,7 @@ const juce::String Fake5Processor::getProgramName(int index)
 {
     if (index >= 0 && index < NFACTORY)
         return juce::String(FACTORY[index].name);
-    if (index >= NFACTORY && index < getNumPrograms())
+    if (index >= NFACTORY && index < programCount())
         return juce::String(userPrograms[(size_t)(index - NFACTORY)].name);
     return {};
 }
@@ -501,7 +501,7 @@ void Fake5Processor::setStateInformation(const void *data, int sizeInBytes)
         xml->removeChildElement(pg, true);
     }
     auto state = juce::ValueTree::fromXml(*xml);
-    program = juce::jlimit(0, juce::jmax(0, getNumPrograms() - 1), (int)state.getProperty("program", 0));
+    program = juce::jlimit(0, juce::jmax(0, programCount() - 1), (int)state.getProperty("program", 0));
     uiScale = (float)(double)state.getProperty("uiScale", 0.9);
     uiScaleSet = (bool)state.getProperty("uiScaleSet", false);
     apvts.replaceState(state);
