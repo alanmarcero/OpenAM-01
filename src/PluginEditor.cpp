@@ -165,7 +165,8 @@ public:
                 float v = juce::jlimit(0.0f, 1.0f, startV + dy / (fine ? 900.0f : 220.0f));
                 set(p, (int)std::lround(p->convertFrom0to1(v)));
             }
-        }
+        } else                                       /* a continuous one (VOLUME): its travel in 220 pixels */
+            p->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, startV + dy / (fine ? 900.0f : 220.0f)));
     }
     void mouseUp(const juce::MouseEvent &) override
     {
@@ -194,6 +195,10 @@ public:
                 int step = range > 300 ? 8 : 1;
                 p->beginChangeGesture();
                 set(p, juce::jlimit(ip->getRange().getStart(), ip->getRange().getEnd(), ip->get() + d * step));
+                p->endChangeGesture();
+            } else {
+                p->beginChangeGesture();
+                p->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, p->getValue() + (float)d * 0.01f));
                 p->endChangeGesture();
             }
         }
