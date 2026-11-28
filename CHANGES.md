@@ -4,6 +4,9 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml), the
 downloads are built into it, and the website and the Discord post follow.
 
+## 1.2.0
+New: section zoom. Click a section's name (MIXER or ARPEGGIATOR; a small magnifier shows under the mouse) and that section fills the window, sharp and fully playable - handy on small screens and laptops. The X, ESC, a click beside it or on its name again brings back the whole panel. (The MPC version stays as it is.)
+
 ## 1.1.0
 Sharing sounds made easy: the WRITE window has two new buttons.
 - **Folder** opens the folder with your own programs in Explorer, Finder or the file manager.

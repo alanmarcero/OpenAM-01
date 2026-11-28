@@ -12,6 +12,7 @@
 #pragma once
 #include "PluginProcessor.h"
 #include "ui/Look.h"
+#include "SectionZoom.h"
 
 class Fake5Panel : public juce::Component, private juce::Timer
 {
@@ -22,6 +23,8 @@ public:
     void paint(juce::Graphics &) override;
 
     Fake5Processor &proc;
+    szoom::Sharp sharp;                      /* (the section zoom: the shown section drawn sharp) */
+    std::vector<szoom::Section> zoomSections();
 
     /* what the display shows */
     enum Page { P_HOME, P_PROGRAM, P_GLOBAL, P_MOD, P_LFODEST, P_SEQ };
@@ -91,5 +94,6 @@ private:
     Fake5Processor &proc;
     juce::SharedResourcePointer<f5ui::UiResources> resources;   // (before the panel: freed after it)
     Fake5Panel panel;
+    szoom::Driver zoom{*this, panel, (float)Fake5Panel::W, (float)Fake5Panel::H, f5ui::col::legend, f5ui::col::legend, &panel.sharp};   /* (the section zoom) */
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Fake5Editor)
 };
