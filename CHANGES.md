@@ -4,6 +4,11 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml), the
 downloads are built into it, and the website and the Discord post follow.
 
+## 1.1.0
+Sharing sounds made easy: the WRITE window has two new buttons.
+- **Folder** opens the folder with your own programs in Explorer, Finder or the file manager.
+- **Import...** takes in programs from someone else: pick one or more `.fake5` files, or a `.zip` of them. They show up in the list right away; a program you already have is not replaced.
+
 ## 1.0.11
 The VOLUME knob turns again (it stayed where it was when dragged or scrolled).
 
