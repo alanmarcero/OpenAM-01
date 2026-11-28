@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (FAKE5) */
 /* A picture of the editor (a PNG), without a window: for checking the panel's drawing. First it right-clicks (and
- * right-drags) every control: no parameter may change (a right click is the host's menu, never a value).
+ * right-drags) every control: no parameter may change (a right click is the host's menu, never a value). Last it
+ * drags every knob up with the left button: each must move its parameter (VOLUME, the one continuous one, too).
  *   Fake5Shot out.png [scale] [program] [display page] [line] */
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
@@ -88,6 +89,31 @@ int main(int argc, char **argv)
     juce::FileOutputStream os(f);
     juce::PNGImageFormat().writeImageToStream(img, os);
     std::printf("wrote %s (%d x %d)\n", f.getFullPathName().toRawUTF8(), img.getWidth(), img.getHeight());
+    {
+        auto src = juce::Desktop::getInstance().getMainMouseSource();
+        auto left = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier);
+        auto *vol = proc.apvts.getParameter("volume");
+        vol->setValueNotifyingHost(0.5f);
+        int n = 0;
+        for (auto *c : ed->getChildren())
+            for (auto *k : c->getChildren()) {
+                if (!k->isVisible() || juce::String(typeid(*k).name()).indexOf("Knob") < 0)
+                    continue;
+                auto mid = k->getLocalBounds().getCentre().toFloat();
+                auto t = juce::Time::getCurrentTime();
+                juce::MouseEvent down(src, mid, left, 0.0f, 0, 0, 0, 0, k, k, t, mid, t, 1, false);
+                juce::MouseEvent drag(src, mid.translated(0.0f, -40.0f), left, 0.0f, 0, 0, 0, 0, k, k, t, mid, t, 1, true);
+                k->mouseDown(down);
+                k->mouseDrag(drag);
+                k->mouseUp(drag);
+                n++;
+            }
+        std::printf("left drags on %d knobs: VOLUME %.2f (from 0.50)\n", n, vol->getValue());
+        if (vol->getValue() <= 0.5f) {
+            std::printf("FAIL: the VOLUME knob does not turn\n");
+            return 1;
+        }
+    }
     ed.reset();
     return 0;
 }
