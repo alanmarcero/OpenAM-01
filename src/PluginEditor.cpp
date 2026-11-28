@@ -1712,14 +1712,17 @@ void Panel::paintBackground(juce::Graphics &g, float sc)
 void Panel::paint(juce::Graphics &g)
 {
     float sc = g.getInternalContext().getPhysicalPixelScaleFactor();
-    if (sc != backgroundScale || background.isNull()) {
-        backgroundScale = sc;
-        background = juce::Image(juce::Image::RGB, juce::jmax(1, (int)std::ceil(W * sc)), juce::jmax(1, (int)std::ceil(H * sc)), true);
+    /* (under the section zoom: the whole panel at the size without the zoom, the shown section sharp on top) */
+    float full = sharp.full(sc);
+    if (sharp.remake(background, backgroundScale, full)) {
+        backgroundScale = full;
+        background = juce::Image(juce::Image::RGB, juce::jmax(1, (int)std::ceil(W * full)), juce::jmax(1, (int)std::ceil(H * full)), true);
         juce::Graphics bg(background);
-        bg.addTransform(juce::AffineTransform::scale(sc));
-        paintBackground(bg, sc);
+        bg.addTransform(juce::AffineTransform::scale(full));
+        paintBackground(bg, full);
     }
     g.drawImage(background, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
+    sharp.draw(g, sc, backgroundScale, [this](juce::Graphics &zg, float d) { paintBackground(zg, d); });
 }
 
 void Panel::timerCallback()
@@ -1736,6 +1739,7 @@ Fake5Editor::Fake5Editor(Fake5Processor &p) : AudioProcessorEditor(&p), proc(p),
 {
     addAndMakeVisible(panel);
     panel.setBounds(0, 0, Fake5Panel::W, Fake5Panel::H);
+    zoom.setSections(panel.zoomSections());   /* (the section zoom: a click on a section's name) */
     const double W = Fake5Panel::W, H = Fake5Panel::H;
     /* the window: never larger than the screen it opens on (a MacBook Air too); the first time as large as the screen
      * comfortably allows, after that as it was left */
@@ -1760,10 +1764,36 @@ Fake5Editor::Fake5Editor(Fake5Processor &p) : AudioProcessorEditor(&p), proc(p),
 void Fake5Editor::resized()
 {
     float s = (float)getWidth() / (float)Fake5Panel::W;
-    panel.setTransform(juce::AffineTransform::scale(s));
+    zoom.resized();                          /* (the panel\'s scale, or the zoomed section\'s) */
     if (!sized)
         return;
     proc.uiScale = s;
     proc.uiScaleSet = true;
     winsize::remember("FAKE5", (double)s);
+}
+
+/* the section zoom's sections: each frame and its name, as the panel's picture draws them */
+std::vector<szoom::Section> Fake5Panel::zoomSections()
+{
+    std::vector<szoom::Section> v;
+    /* the top band: between its dividers (paintBackground), each name centred above */
+    struct T {
+        float x0, x1;
+        const char *t;
+        float tx, ty;
+    };
+    const T top[] = {{150, 470, "LFO 1: MONO  |  LFO 2: POLY", 310, 36}, {470, 578, "MOD", 524, 36}, {578, 948, "SETTINGS", 630, 36},
+                     {578, 948, "MEMORY", 904, 36},  {948, 1098, "CLOCK", 1023, 36}, {1098, 1262, "ARPEGGIATOR", 1180, 36},
+                     {1262, 1328, "STEP SEQ", 1295, 36}, {1328, 1800, "EFFECT", 1560, 30}};
+    for (auto &s : top) {
+        auto f = font(Face::title, juce::String(s.t) == "STEP SEQ" ? 12.0f : 13.5f).withExtraKerningFactor(0.06f);
+        float tw = textWidth(f, s.t);
+        v.push_back({{s.x0, 20.0f, s.x1 - s.x0, 260.0f}, {s.tx - tw * 0.5f - 3.0f, s.ty - 9.0f, tw + 6.0f + 14.0f, 18.0f}});
+    }
+    /* the plates: their names along the bottom */
+    v.push_back({{160, 296, 452, 250}, {375, 518, 160, 24}});    /* OSCILLATORS */
+    v.push_back({{620, 296, 200, 250}, {680, 518, 92, 24}});     /* MIXER */
+    v.push_back({{828, 296, 236, 250}, {958, 518, 94, 24}});     /* FILTER */
+    v.push_back({{1072, 296, 722, 250}, {1420, 518, 152, 24}});  /* ENVELOPES */
+    return v;
 }

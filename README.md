@@ -73,6 +73,8 @@ and turn **select** for the source, then **DEST ASSIGN** and touch the knob you 
 A **right click** on a knob, a button or a row of LEDs opens the DAW's own menu for that parameter (MIDI learn,
 automation, ...); it never changes the value.
 
+**Section zoom:** click a section's name (MIXER or ARPEGGIATOR) and that section fills the window, sharp and fully playable. The X, ESC, a click beside it or on its name again brings the whole panel back.
+
 ## Building
 
 ```
