@@ -13,7 +13,10 @@ if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-project(FAKE5 VERSION 1.1.0 LANGUAGES C CXX)
+# the version: the release's own number (VERSION), also the one the DAW shows in the plugin's info
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" PLUGIN_VERSION LIMIT_COUNT 1)
+string(STRIP "${PLUGIN_VERSION}" PLUGIN_VERSION)
+project(FAKE5 VERSION ${PLUGIN_VERSION} LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

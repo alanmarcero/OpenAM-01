@@ -211,6 +211,19 @@ jobs:
           cp README.md $o/
           tar czf $o.tar.gz $o
 
+      - name: version in the file names
+        # (users see which version they have: NAME-1.2.0-Windows.zip; the plugins inside keep their names, so projects
+        #  still find them)
+        shell: bash
+        run: |
+          v=$(tr -d ' \r\n' < VERSION 2>/dev/null || true)
+          [ -n "$v" ] || v=$(sed -n 's/^project([A-Za-z0-9_]* VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -1)
+          for f in *-Windows.zip *-macOS.zip *-macOS.tar.gz *-Linux.tar.gz; do
+            [ -e "$f" ] || continue
+            case "$f" in *-"$v"-*) continue ;; esac
+            mv -v "$f" "${f%-*}-$v-${f##*-}"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: FAKE5-${{ matrix.name }}
