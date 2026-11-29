@@ -3,3 +3,4 @@ build/
 *.user
 .vs/
 mpc/build/
+*.pkg
