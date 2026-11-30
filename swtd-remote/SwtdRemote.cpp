@@ -2,6 +2,7 @@
 
 #include "qrcodegen/qrcodegen.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -122,7 +123,7 @@ namespace swtd::remote
     class Server : private juce::Thread
     {
     public:
-        std::function<void (juce::String action, juce::String id, double value)> onCommand;   // message thread
+        std::function<void (juce::String action, juce::String id, double value, juce::String payload)> onCommand;   // message thread
 
         Server() : juce::Thread ("SWTD phone remote") {}
         ~Server() override { alive->store (false); stop(); }
@@ -160,6 +161,7 @@ namespace swtd::remote
 
         void setLayout (const juce::String& j) { const juce::ScopedLock sl (lock); layout = j; }
         void setState (const juce::String& j)  { const juce::ScopedLock sl (lock); state = j; }
+        void setCatalog (const juce::String& j) { const juce::ScopedLock sl (lock); catalog = j; }
 
         int phones() const
         {
@@ -231,8 +233,30 @@ namespace swtd::remote
                 if (n <= 0) break;
                 head.append (buf, (size_t) n);
             }
-            const auto req = parseHttpRequest (head);
-            if (! req.ok || req.method != "GET") { respond (s, 404, "text/plain", "Not found"); return; }
+            const auto headEnd = head.find ("\r\n\r\n");
+            auto req = parseHttpRequest (head.substr (0, headEnd));
+            if (! req.ok || (req.method != "GET" && ! (req.method == "POST" && req.path == "/api/save")))
+            {
+                respond (s, 404, "text/plain", "Not found");
+                return;
+            }
+            if (req.method == "POST")
+            {
+                // the user's page from EDIT: a small JSON body (Content-Length, at most 32 KB)
+                const auto low = juce::String (head.substr (0, headEnd)).toLowerCase();
+                const int len = low.fromFirstOccurrenceOf ("content-length:", false, false).trim().getIntValue();
+                if (headEnd == std::string::npos || len <= 0 || len > 32768) { respond (s, 404, "text/plain", "Not found"); return; }
+                std::string body = head.substr (headEnd + 4);
+                while ((int) body.size() < len && msNow() < deadline + 2000)
+                {
+                    if (s.waitUntilReady (true, 200) != 1) continue;
+                    const int n = s.read (buf, (int) sizeof (buf), false);
+                    if (n <= 0) break;
+                    body.append (buf, (size_t) n);
+                }
+                if ((int) body.size() < len) { respond (s, 404, "text/plain", "Not found"); return; }
+                req.body = body.substr (0, (size_t) len);
+            }
 
             if (req.path == "/" || req.path == "/index.html") { respond (s, 200, "text/html; charset=utf-8", pageHtml()); return; }
             if (req.path.rfind ("/api/", 0) != 0) { respond (s, 404, "text/plain", "Not found"); return; }
@@ -260,16 +284,28 @@ namespace swtd::remote
 
             if (req.path == "/api/layout") { juce::String j; { const juce::ScopedLock sl (lock); j = layout; } respond (s, 200, "application/json", j); return; }
             if (req.path == "/api/state")  { juce::String j; { const juce::ScopedLock sl (lock); j = state; }  respond (s, 200, "application/json", j); return; }
+            if (req.path == "/api/catalog") { juce::String j; { const juce::ScopedLock sl (lock); j = catalog; } respond (s, 200, "application/json", j); return; }
+            if (req.path == "/api/save")
+            {
+                if (req.method != "POST") { respond (s, 404, "text/plain", "Not found"); return; }
+                const auto payload = juce::String::fromUTF8 (req.body.c_str(), (int) req.body.size());
+                juce::MessageManager::callAsync ([this, a = alive, payload]
+                {
+                    if (a->load() && onCommand) onCommand ("save", {}, 0.0, payload);
+                });
+                respond (s, 200, "application/json", "{\"ok\":true}");
+                return;
+            }
             if (req.path == "/api/set" || req.path == "/api/cmd")
             {
                 const auto action = req.path == "/api/set" ? juce::String ("set") : arg ("a");
-                static const juce::StringArray allowed { "set", "act", "preset", "default" };
+                static const juce::StringArray allowed { "set", "act", "preset", "default", "reset" };
                 if (! allowed.contains (action)) { respond (s, 404, "application/json", "{\"ok\":false}"); return; }
                 const auto id = arg ("id").substring (0, 64);
                 const double v = arg ("v").getDoubleValue();
                 juce::MessageManager::callAsync ([this, a = alive, action, id, v]
                 {
-                    if (a->load() && onCommand) onCommand (action, id, v);
+                    if (a->load() && onCommand) onCommand (action, id, v, {});
                 });
                 respond (s, 200, "application/json", "{\"ok\":true}");
                 return;
@@ -283,7 +319,7 @@ namespace swtd::remote
         std::string key;
         std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
         juce::CriticalSection lock;
-        juce::String layout { "{}" }, state { "{}" };
+        juce::String layout { "{}" }, state { "{}" }, catalog { "[]" };
         std::map<juce::String, juce::int64> lastSeen;
         int badTries = 0;
         juce::int64 badWindowStart = 0;
@@ -307,6 +343,50 @@ namespace swtd::remote
         }
         return "knob";
     }
+
+    static bool kindFromName (const juce::String& n, Kind& k)
+    {
+        for (auto c : { Kind::knob, Kind::fader, Kind::hfader, Kind::toggle, Kind::choice, Kind::trigger, Kind::pad, Kind::hold })
+            if (n == kindName (c)) { k = c; return true; }
+        return false;
+    }
+
+    static std::vector<Kind> kindsFor (Kind k)
+    {
+        // which other control types make sense for the same thing
+        switch (k)
+        {
+            case Kind::knob: case Kind::fader: case Kind::hfader:
+            {
+                std::vector<Kind> v { k };
+                for (auto o : { Kind::knob, Kind::fader, Kind::hfader }) if (o != k) v.push_back (o);
+                return v;
+            }
+            case Kind::trigger: return { Kind::trigger, Kind::pad };
+            case Kind::pad:     return { Kind::pad, Kind::trigger };
+            case Kind::toggle: case Kind::choice: case Kind::hold: break;
+        }
+        return { k };
+    }
+
+   #if SWTD_REMOTE_PARAMS
+    // the list of steps of a stepped parameter (empty: continuous), and the types the user may pick for it
+    static void describeParam (juce::RangedAudioParameter& p, juce::StringArray& steps, std::vector<Kind>& kinds)
+    {
+        steps.clear();
+        if (auto* ch = dynamic_cast<juce::AudioParameterChoice*> (&p)) steps = ch->choices;
+        else if (const int n = p.getNumSteps(); n >= 2 && n <= 128
+                 && (p.isDiscrete() || dynamic_cast<juce::AudioParameterInt*> (&p) != nullptr || n <= 24))
+            for (int i = 0; i < n; ++i) steps.add (p.getText ((float) i / (float) (n - 1), 24));
+        if (steps.size() < 2) { steps.clear(); kinds = { Kind::knob, Kind::fader, Kind::hfader }; return; }
+        if (steps.size() == 2 || dynamic_cast<juce::AudioParameterBool*> (&p) != nullptr)
+            kinds = { Kind::toggle, Kind::choice };
+        else if (steps.size() <= 24)
+            kinds = { Kind::choice, Kind::knob, Kind::fader, Kind::hfader };
+        else
+            kinds = { Kind::knob, Kind::fader, Kind::hfader, Kind::choice };   // a long list: a knob first
+    }
+   #endif
 
     Remote::Remote (juce::String p, juce::Colour a, juce::AudioProcessor* proc)
         : product (std::move (p)), accent (a), processor (proc) {}
@@ -335,14 +415,18 @@ namespace swtd::remote
         Control c;
         c.id = paramId; c.label = label; c.group = group; c.kind = kind; c.param = found;
         c.defaultValue = found->getDefaultValue();
+        describeParam (*found, c.steps, c.kinds);
         if (kind == Kind::choice)
         {
+            c.options = c.steps;
             if (auto* ch = dynamic_cast<juce::AudioParameterChoice*> (found)) c.options = ch->choices;
-            else if (const int n = found->getNumSteps(); n >= 2 && n <= 128)
+            else if (const int n = found->getNumSteps(); c.options.isEmpty() && n >= 2 && n <= 128)
                 for (int i = 0; i < n; ++i)
                     c.options.add (found->getText ((float) i / (float) (n - 1), 24));
             if (c.options.size() < 2) c.kind = Kind::knob;   // not a list after all (a continuous parameter)
+            else if (c.steps.isEmpty()) { c.steps = c.options; c.kinds = { Kind::choice, Kind::knob, Kind::fader, Kind::hfader }; }
         }
+        if (std::find (c.kinds.begin(), c.kinds.end(), c.kind) == c.kinds.end()) c.kinds.insert (c.kinds.begin(), c.kind);
         groups.addIfNotAlreadyThere (group);
         controls.push_back (std::move (c));
        #endif
@@ -353,6 +437,7 @@ namespace swtd::remote
     {
         Control c;
         c.id = id; c.label = label; c.group = group; c.kind = kind; c.action = std::move (action);
+        c.kinds = kindsFor (kind);
         groups.addIfNotAlreadyThere (group);
         controls.push_back (std::move (c));
     }
@@ -365,6 +450,7 @@ namespace swtd::remote
         c.id = id; c.label = label; c.group = group; c.kind = kind;
         c.get = std::move (get); c.set = std::move (set); c.text = std::move (text);
         c.options = std::move (options); c.defaultValue = defaultValue;
+        c.kinds = kindsFor (kind);
         groups.addIfNotAlreadyThere (group);
         controls.push_back (std::move (c));
     }
@@ -395,6 +481,173 @@ namespace swtd::remote
     {
         for (auto& c : controls) if (c.id == id) return &c;
         return nullptr;
+    }
+
+    int Remote::indexOf (const juce::String& id) const
+    {
+        for (size_t i = 0; i < controls.size(); ++i) if (controls[i].id == id) return (int) i;
+        return -1;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // the user's own page
+
+    void Remote::prepare()
+    {
+        if (prepared) return;
+        prepared = true;
+       #if SWTD_REMOTE_PARAMS
+        // every other automatable parameter can be added on the phone (EDIT), under its own section name
+        if (processor != nullptr)
+        {
+            const auto& tree = processor->getParameterTree();
+            for (auto* p : processor->getParameters())
+            {
+                auto* r = dynamic_cast<juce::RangedAudioParameter*> (p);
+                if (r == nullptr || ! r->isAutomatable() || r->isMetaParameter() || indexOf (r->getParameterID()) >= 0) continue;
+                Control c;
+                c.id = r->getParameterID();
+                c.label = r->getName (24).toUpperCase();
+                const auto path = tree.getGroupsForParameter (r);
+                c.group = path.isEmpty() ? juce::String ("MORE") : path.getFirst()->getName().toUpperCase();
+                c.param = r;
+                c.extra = true;
+                c.defaultValue = r->getDefaultValue();
+                describeParam (*r, c.steps, c.kinds);
+                c.kind = c.kinds.front();
+                if (c.kind == Kind::choice) c.options = c.steps;
+                controls.push_back (std::move (c));
+            }
+            // no sections in the plugin: sort the rest by the start of the name ("OSC 2 WAVE" -> OSC 2), small heaps -> MORE
+            auto section = [] (const juce::String& label)
+            {
+                auto w = juce::StringArray::fromTokens (label, " ", "");
+                if (w.size() < 2) return juce::String();
+                if (w.size() > 2 && w[1].containsOnly ("0123456789")) return w[0] + " " + w[1];
+                return w[0];
+            };
+            std::map<juce::String, int> count;
+            for (auto& c : controls) if (c.extra && c.group == "MORE") ++count[section (c.label)];
+            for (auto& c : controls)
+                if (c.extra && c.group == "MORE")
+                    if (const auto sec = section (c.label); sec.isNotEmpty() && count[sec] >= 3) c.group = sec;
+        }
+       #endif
+        const auto saved = settings().getValue ("layout");
+        if (saved.isNotEmpty() && ! applyLayout (saved)) { settings().removeValue ("layout"); settings().saveIfNeeded(); }
+        layoutChanged();
+    }
+
+    std::vector<Remote::Page> Remote::pages() const
+    {
+        if (! custom.empty()) return custom;
+        std::vector<Page> out;
+        for (const auto& g : groups)
+        {
+            Page pg { g, {} };
+            for (size_t i = 0; i < controls.size(); ++i)
+                if (! controls[i].extra && controls[i].group == g) pg.items.push_back ({ (int) i, controls[i].kind, controls[i].label });
+            out.push_back (std::move (pg));
+        }
+        return out;
+    }
+
+    void Remote::layoutChanged()
+    {
+        ++layoutVersion;
+        shown.clear();
+        for (const auto& pg : pages())
+            for (const auto& it : pg.items) shown.push_back (it.index);
+        if (server != nullptr)
+        {
+            server->setLayout (layoutJson());
+            server->setCatalog (catalogJson());
+            server->setState (stateJson());
+        }
+    }
+
+    static juce::String cleanText (const juce::String& s, int maxLen)
+    {
+        return s.removeCharacters ("\r\n\t").trim().substring (0, maxLen).trim();
+    }
+
+    bool Remote::applyLayout (const juce::String& json)
+    {
+        // {"groups":[{"title":"LIVE","items":[["cutoff","fader","CUT"], ...]}, ...]}
+        const auto v = juce::JSON::parse (json);
+        const auto* gs = v.getProperty ("groups", {}).getArray();
+        if (gs == nullptr) return false;
+        std::vector<Page> out;
+        std::vector<bool> used (controls.size(), false);
+        int total = 0;
+        for (const auto& g : *gs)
+        {
+            if (out.size() >= 16) break;
+            Page pg;
+            pg.title = cleanText (g.getProperty ("title", {}).toString(), 20).toUpperCase();
+            if (pg.title.isEmpty()) pg.title = "PAGE " + juce::String ((int) out.size() + 1);
+            if (const auto* items = g.getProperty ("items", {}).getArray())
+                for (const auto& it : *items)
+                {
+                    const auto* a = it.getArray();
+                    if (a == nullptr || a->size() < 2 || pg.items.size() >= 64) continue;
+                    const int idx = indexOf (a->getReference (0).toString());
+                    Kind k;
+                    if (idx < 0 || used[(size_t) idx] || ! kindFromName (a->getReference (1).toString(), k)) continue;
+                    const auto& c = controls[(size_t) idx];
+                    if (std::find (c.kinds.begin(), c.kinds.end(), k) == c.kinds.end()) continue;
+                    auto label = a->size() > 2 ? cleanText (a->getReference (2).toString(), 24) : juce::String();
+                    if (label.isEmpty()) label = c.label;
+                    used[(size_t) idx] = true;
+                    pg.items.push_back ({ idx, k, label });
+                    ++total;
+                }
+            out.push_back (std::move (pg));
+        }
+        if (total == 0) return false;
+
+        // store it the same tidy way it was read
+        juce::String j ("{\"groups\":[");
+        for (size_t gi = 0; gi < out.size(); ++gi)
+        {
+            j << (gi > 0 ? "," : "") << "{\"title\":" << jsonString (out[gi].title) << ",\"items\":[";
+            for (size_t i = 0; i < out[gi].items.size(); ++i)
+            {
+                const auto& it = out[gi].items[i];
+                j << (i > 0 ? "," : "") << "[" << jsonString (controls[(size_t) it.index].id) << ",\"" << kindName (it.kind)
+                  << "\"," << jsonString (it.label) << "]";
+            }
+            j << "]}";
+        }
+        j << "]}";
+        custom = std::move (out);
+        settings().setValue ("layout", j);
+        settings().saveIfNeeded();
+        if (prepared) layoutChanged();
+        return true;
+    }
+
+    void Remote::resetLayout()
+    {
+        custom.clear();
+        settings().removeValue ("layout");
+        settings().saveIfNeeded();
+        layoutChanged();
+    }
+
+    juce::String Remote::catalogJson() const
+    {
+        // everything the user can put on the page: [{"id","label","group","kinds":[...]}, ...]
+        juce::String j ("[");
+        for (size_t i = 0; i < controls.size(); ++i)
+        {
+            const auto& c = controls[i];
+            j << (i > 0 ? "," : "") << "{\"id\":" << jsonString (c.id) << ",\"label\":" << jsonString (c.label)
+              << ",\"group\":" << jsonString (c.group) << ",\"extra\":" << (c.extra ? "true" : "false") << ",\"kinds\":[";
+            for (size_t k = 0; k < c.kinds.size(); ++k) j << (k > 0 ? "," : "") << "\"" << kindName (c.kinds[k]) << "\"";
+            j << "]}";
+        }
+        return j << "]";
     }
 
     juce::PropertiesFile& Remote::settings()
@@ -435,7 +688,11 @@ namespace swtd::remote
     {
         // for the build checks: SWTD_REMOTE_DUMP=<file> writes what the phone would get (and ids that were not found)
         if (const auto dump = juce::SystemStats::getEnvironmentVariable ("SWTD_REMOTE_DUMP", {}); dump.isNotEmpty())
-            juce::File (dump).replaceWithText (layoutJson() + "\nMISSING:" + missing.joinIntoString (",") + "\nSTATE:" + stateJson() + "\n");
+        {
+            prepare();
+            juce::File (dump).replaceWithText (layoutJson() + "\nMISSING:" + missing.joinIntoString (",") + "\nSTATE:" + stateJson()
+                                               + "\nCATALOG:" + catalogJson() + "\n");
+        }
         if (settings().getBoolValue ("enabled", false)) setEnabled (true);
     }
 
@@ -458,6 +715,7 @@ namespace swtd::remote
             return true;
         }
         if (isEnabled()) return true;
+        prepare();
 
         auto key = s.getValue ("key");
         if (key.length() != 6) { key = makeKey(); s.setValue ("key", key); }
@@ -465,9 +723,14 @@ namespace swtd::remote
         if (server == nullptr)
         {
             server = std::make_unique<Server>();
-            server->onCommand = [this] (juce::String a, juce::String id, double v) { command (a, id, v); };
+            server->onCommand = [this] (juce::String a, juce::String id, double v, juce::String payload)
+            {
+                if (a == "save") applyLayout (payload);
+                else command (a, id, v);
+            };
         }
         server->setLayout (layoutJson());
+        server->setCatalog (catalogJson());
         server->setState (stateJson());
         const bool ok = server->start (basePort(), 16, key);
         if (ok) startTimerHz (12);
@@ -507,23 +770,27 @@ namespace swtd::remote
         j << "{\"lv\":" << layoutVersion << ",\"name\":" << jsonString (product)
           << ",\"accent\":" << jsonString ("#" + accent.toDisplayString (false))
           << ",\"presets\":" << (presets ? "true" : "false")
+          << ",\"custom\":" << (custom.empty() ? "false" : "true")
           << ",\"groups\":[";
-        for (int gi = 0; gi < groups.size(); ++gi)
+        const auto pgs = pages();
+        for (size_t gi = 0; gi < pgs.size(); ++gi)
         {
             if (gi > 0) j << ",";
-            j << "{\"title\":" << jsonString (groups[gi]) << ",\"controls\":[";
-            bool first = true;
-            for (const auto& c : controls)
+            j << "{\"title\":" << jsonString (pgs[gi].title) << ",\"controls\":[";
+            for (size_t i = 0; i < pgs[gi].items.size(); ++i)
             {
-                if (c.group != groups[gi]) continue;
-                if (! first) j << ",";
-                first = false;
-                j << "{\"id\":" << jsonString (c.id) << ",\"label\":" << jsonString (c.label)
-                  << ",\"kind\":\"" << kindName (c.kind) << "\",\"def\":" << juce::String (c.defaultValue, 4);
-                if (! c.options.isEmpty())
+                const auto& it = pgs[gi].items[i];
+                const auto& c = controls[(size_t) it.index];
+                if (i > 0) j << ",";
+                j << "{\"id\":" << jsonString (c.id) << ",\"label\":" << jsonString (it.label)
+                  << ",\"kind\":\"" << kindName (it.kind) << "\",\"def\":" << juce::String (c.defaultValue, 4);
+                // a list for a choice; the two end names of a crossfader (e.g. the scenes)
+                const auto& opts = it.kind == Kind::choice ? (c.options.size() >= 2 ? c.options : c.steps)
+                                 : (it.kind == Kind::hfader && c.steps.isEmpty() ? c.options : juce::StringArray());
+                if (! opts.isEmpty())
                 {
                     j << ",\"options\":[";
-                    for (int i = 0; i < c.options.size(); ++i) j << (i > 0 ? "," : "") << jsonString (c.options[i]);
+                    for (int k = 0; k < opts.size(); ++k) j << (k > 0 ? "," : "") << jsonString (opts[k]);
                     j << "]";
                 }
                 j << "}";
@@ -537,8 +804,10 @@ namespace swtd::remote
     {
         juce::String j ("{\"v\":{");
         bool first = true;
-        for (auto& c : controls)
+        if (! prepared) for (size_t i = 0; i < controls.size(); ++i) shown.push_back ((int) i);
+        for (const int index : shown)
         {
+            auto& c = controls[(size_t) index];
             float v = 0.0f;
             juce::String text;
            #if SWTD_REMOTE_PARAMS
@@ -589,6 +858,7 @@ namespace swtd::remote
            #endif
             return;
         }
+        if (action == "reset") { resetLayout(); return; }
         auto* c = find (id);
         if (c == nullptr) return;
         if (action == "act") { if (c->action) c->action(); return; }
@@ -598,7 +868,7 @@ namespace swtd::remote
        #if SWTD_REMOTE_PARAMS
         if (c->param != nullptr)
         {
-            if (c->kind == Kind::choice && action != "default")
+            if (! c->steps.isEmpty() && action != "default")
                 v = c->param->convertTo0to1 (c->param->convertFrom0to1 (v));   // snap to a step
             if (c->gestureMs == 0) c->param->beginChangeGesture();
             c->gestureMs = (int) msNow();

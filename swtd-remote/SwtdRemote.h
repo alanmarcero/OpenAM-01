@@ -80,9 +80,16 @@ namespace swtd::remote
         void showPanel (juce::Component& anchor);
         void showPanel (juce::Component& parent, juce::Rectangle<int> areaInParent);   // for a key the panel draws itself
 
-        // the JSON the phone polls / the layout it builds itself from (public for the tests)
+        // ---- the user's own page. EDIT on the phone: hide, add (any plugin parameter), move, rename, other control
+        // type, own tabs. Saved per product on this computer; the controls added above are the default and RESET.
+        bool hasCustomLayout() const { return ! custom.empty(); }
+        void resetLayout();
+        bool applyLayout (const juce::String& json);   // false: nothing usable in it (kept as it was)
+
+        // the JSON the phone polls / the layout it builds itself from / everything it can choose (public for the tests)
         juce::String layoutJson() const;
         juce::String stateJson();
+        juce::String catalogJson() const;
 
     private:
         struct Control
@@ -98,9 +105,18 @@ namespace swtd::remote
             juce::StringArray options;
             float defaultValue = 0.0f;
             int gestureMs = 0;          // > 0: a change gesture is open, closed this many ms after the last value
+            bool extra = false;         // not on the default page, only in the list for EDIT
+            std::vector<Kind> kinds;    // the control types the user may pick for it
+            juce::StringArray steps;    // the list for Kind::choice when the user picks it for a parameter
         };
+        struct Item { int index; Kind kind; juce::String label; };
+        struct Page { juce::String title; std::vector<Item> items; };
 
         void timerCallback() override;
+        void prepare();                  // adds the remaining parameters for EDIT, loads the user's page
+        std::vector<Page> pages() const; // what the phone shows now
+        void layoutChanged();
+        int indexOf (const juce::String& id) const;
         void command (const juce::String& action, const juce::String& id, double value);
         Control* find (const juce::String& id);
         juce::PropertiesFile& settings();
@@ -115,6 +131,9 @@ namespace swtd::remote
         std::function<juce::String()> presetName, status;
         std::unique_ptr<Server> server;
         std::unique_ptr<juce::PropertiesFile> props;
+        std::vector<Page> custom;
+        std::vector<int> shown;          // control indices on the current page (only those go into the state)
+        bool prepared = false;
         int lastPhones = -1, layoutVersion = 1;
         std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
 
@@ -133,7 +152,7 @@ namespace swtd::remote
     };
 
     // ---- the bits of HTTP the server needs (public for the tests)
-    struct HttpRequest { bool ok = false; std::string method, path; std::map<std::string, std::string> query; };
+    struct HttpRequest { bool ok = false; std::string method, path, body; std::map<std::string, std::string> query; };
     HttpRequest parseHttpRequest (const std::string& head);
     std::string urlDecode (const std::string& s);
     juce::String jsonString (const juce::String& s);   // with the quotes

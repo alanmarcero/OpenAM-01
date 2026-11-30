@@ -6,6 +6,7 @@ downloads are built into it, and the website and the Discord post follow.
 
 ## 1.4.0
 New: PHONE REMOTE. Click PHONE in SETTINGS (under PROGRAM), switch it on and scan the QR code with your phone (same Wi-Fi). The phone gets the filter, both envelopes, the effect and the reverb, Arp / Seq / Unison / Glide, HOLD, PANIC and the programs - nothing to install. Windows may ask once about network access: allow it for private networks.
+New: your own phone page: tap EDIT on the phone to choose what is on it - hide controls, add any other control of the plugin, move and rename them, pick knob, fader or list and make your own tabs. Saved on this computer; DEFAULT brings the original page back.
 
 ## 1.3.0
 - New: SAVE SYX. Your sound as a Take 5 SysEx file: open the program list and choose "Save this sound as Take 5 SysEx (.syx)" (or Save as Take 5 SysEx on the GLOBAL page). Send the file to your Take 5 with SysEx Librarian, MIDI-OX or your DAW: the Take 5 plays the sound, and WRITE on the Take 5 stores it. Nothing on the Take 5 is overwritten just by sending it. (Request from GerenM, thanks!)
