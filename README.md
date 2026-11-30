@@ -61,6 +61,10 @@ Die Plugins laufen auf Apple Silicon und Intel-Macs (eine Datei für beide).
 - 64 factory programs of its own plus the Basic Program; WRITE keeps your own (Documents/FAKE5/Programs).
 - **LOAD SYX**: a Take 5's own sounds from a .syx file (its factory sets, your programs) become your programs. FAKE5
   ships none of Sequential's sounds; it reads the files you have.
+- **SAVE SYX** (program list or GLOBAL page): the sound as it is now as a Take 5 edit buffer dump (.syx). Send it to the
+  Take 5 (SysEx Librarian, MIDI-OX, a DAW): the Take 5 plays it, and WRITE there keeps it. Nothing on the Take 5 is
+  overwritten by sending it. FAKE5's own extras (chord memory, the envelopes' delay, more than five notes on a step)
+  have no place on the Take 5 and are left out.
 - **QUALITY** (GLOBAL page): HIGH runs the oscillators and filter at 4x the sample rate, ECO at 2x (less CPU).
 
 ## The panel

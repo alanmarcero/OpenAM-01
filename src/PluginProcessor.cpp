@@ -243,6 +243,13 @@ int Fake5Processor::writeProgram(const juce::String &name)
     return -1;
 }
 
+bool Fake5Processor::exportSyx(const juce::File &syx) const
+{
+    auto bytes = exportTake5Syx(currentProgram());
+    syx.deleteFile();
+    return syx.replaceWithData(bytes.data(), bytes.size());
+}
+
 int Fake5Processor::importSyx(const juce::File &syx)
 {
     juce::MemoryBlock mb;

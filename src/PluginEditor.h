@@ -47,7 +47,8 @@ public:
     void programMenu(juce::Rectangle<int> screen);
     void writeDialog();
     void loadSyx();
-    static constexpr int LOAD_ITEM = 100000;
+    void saveSyx();
+    static constexpr int LOAD_ITEM = 100000, SAVE_ITEM = 100001;
     void message(const juce::String &);          /* a line on the display for a moment */
     juce::String valueText(int p, int v) const;
     int bankOf(int program) const;               /* (banks of 16: factory 1.., your programs 1..) */
