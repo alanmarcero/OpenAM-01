@@ -8,6 +8,7 @@ downloads are built into it, and the website and the Discord post follow.
 New: HARDWARE LINK for your real Take 5. Click TAKE 5 (bottom, left of ?), choose its MIDI ports and CONNECT. GET the sound being played, a program, a bank or all of them: they go into a library (Documents/FAKE5/Take 5 Library, one .syx per sound, kept exactly as the Take 5 sent it). LOAD a sound into FAKE5, PLAY it on the Take 5, or WRITE it into one of its programs. RENAME, DELETE, IMPORT .SYX.
 New: FOLLOW - turn a knob in FAKE5 and the Take 5 turns with it (NRPN). Switching it on sends the sound first; choosing another preset sends the whole new sound.
 FAKE5's sound sent to the Take 5 keeps everything of a Take 5 sound that FAKE5 does not know, as it was on the Take 5.
+FIND reads the Take 5's MIDI channel from its answer, so FOLLOW talks on the right channel by itself.
 If the MIDI port is in use (on Windows only one program can use a port), FAKE5 says so and what to do.
 
 ## 1.5.0

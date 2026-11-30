@@ -641,7 +641,13 @@ namespace swtd::hw
                 v = " (OS " + juce::String (m[(size_t) prof->versionAt]) + "." + juce::String (m[(size_t) prof->versionAt + 1]) + "."
                     + juce::String (m[(size_t) prof->versionAt + 2]) + ")";
             detected = prof->maker + " " + prof->name + v;
-            say ("Found: " + detected + ".");
+            // the reply carries the synth's MIDI channel (0-15; 7F: ALL): FOLLOW's NRPNs go there
+            if (m.size() > 2 && m[2] < 16 && channel != m[2] + 1)
+            {
+                channel = m[2] + 1;
+                saveSettings();
+            }
+            say ("Found: " + detected + ", MIDI channel " + juce::String (channel) + ".");
             if (waiting && cur.kind == Req::inquiry) startNext();
             return;
         }
@@ -1013,6 +1019,7 @@ namespace swtd::hw
                 for (auto* b : { &findB, &curB, &progB, &bankB, &allB, &sendCurB, &playB, &writeB })
                     b->setEnabled (on);
                 stopB.setEnabled (session.busy());
+                if (chBox.getSelectedId() != session.channel) chBox.setSelectedId (session.channel, juce::dontSendNotification);
                 bar.setVisible (session.busy());
                 if (baseBox.getSelectedId() != session.programBase() + 1)
                     baseBox.setSelectedId (session.programBase() + 1, juce::dontSendNotification);

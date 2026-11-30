@@ -49,11 +49,11 @@ struct FakeTake5 : Transport {
             if (m[1] == 99) nrpnNum = (nrpnNum & 127) | (m[2] << 7);
             if (m[1] == 98) nrpnNum = (nrpnNum & ~127) | m[2];
             if (m[1] == 6) msb = m[2];
-            if (m[1] == 38) nrpns.push_back({nrpnNum, (msb << 7) | m[2]});
+            if (m[1] == 38 && (m[0] & 15) == 4) nrpns.push_back({nrpnNum, (msb << 7) | m[2]});   /* (it listens on channel 5) */
             return;
         }
         if (m == Bytes{0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7}) {
-            reply({0xF0, 0x7E, 0x00, 0x06, 0x02, 0x01, 0x35, 0x01, 0x00, 0x00, 1, 2, 7, 0xF7});
+            reply({0xF0, 0x7E, 0x04, 0x06, 0x02, 0x01, 0x35, 0x01, 0x00, 0x00, 1, 2, 7, 0xF7});   /* (on channel 5) */
             return;
         }
         if (m.size() == 5 && m[3] == 0x06) {
@@ -143,6 +143,7 @@ int main(int argc, char **argv)
     s.detect();
     wait(s);
     CHECK(s.detected.contains("Take 5") && s.detected.contains("1.2.7"), "detected: %s", s.detected.toRawUTF8());
+    CHECK(s.channel == 5, "its MIDI channel from the reply: %d", s.channel);
 
     std::printf("the sound being played\n");
     s.getCurrent();
