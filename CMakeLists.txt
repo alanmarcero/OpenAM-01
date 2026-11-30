@@ -69,7 +69,7 @@ juce_add_binary_data(Fake5Data SOURCES
     res/swtdr34mz-tag.png)
 
 target_sources(Fake5 PRIVATE
-    src/PluginProcessor.cpp
+    swtd-remote/SwtdRemote.cpp src/PluginProcessor.cpp
     src/PluginEditor.cpp
     src/ui/Look.cpp
     dsp/Engine.cpp
@@ -77,7 +77,7 @@ target_sources(Fake5 PRIVATE
     dsp/Presets.cpp
     dsp/SyxImport.cpp)
 
-target_include_directories(Fake5 PRIVATE dsp src)
+target_include_directories(Fake5 PRIVATE dsp src swtd-remote)
 
 target_compile_definitions(Fake5 PUBLIC
     JUCE_WEB_BROWSER=0
@@ -97,9 +97,9 @@ target_link_libraries(Fake5 PRIVATE
 option(FAKE5_SNAPSHOT "build Fake5Shot, the editor's picture" OFF)
 if(FAKE5_SNAPSHOT)
     juce_add_console_app(Fake5Shot PRODUCT_NAME "Fake5Shot")
-    target_sources(Fake5Shot PRIVATE tools/snapshot.cpp src/PluginProcessor.cpp src/PluginEditor.cpp src/ui/Look.cpp
+    target_sources(Fake5Shot PRIVATE tools/snapshot.cpp swtd-remote/SwtdRemote.cpp src/PluginProcessor.cpp src/PluginEditor.cpp src/ui/Look.cpp
         dsp/Engine.cpp dsp/Params.cpp dsp/Presets.cpp dsp/SyxImport.cpp)
-    target_include_directories(Fake5Shot PRIVATE dsp src)
+    target_include_directories(Fake5Shot PRIVATE dsp src swtd-remote)
     target_compile_definitions(Fake5Shot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1
         JucePlugin_Build_Standalone=0)
     target_link_libraries(Fake5Shot PRIVATE Fake5Data juce::juce_audio_utils juce::juce_recommended_config_flags)
