@@ -46,7 +46,40 @@ Fake5Processor::Fake5Processor()
     loadUserPrograms();
     live = FACTORY[0];
     applyProgram(FACTORY[0], true);
+    setupRemote();
 }
+
+/* the phone remote: filter, envelopes, effects, arp / seq / unison / glide, HOLD, PANIC and the programs (< >) */
+void Fake5Processor::setupRemote()
+{
+    using K = swtd::remote::Kind;
+    for (auto [id, label] : {std::pair{"cutoff", "Cutoff"}, {"reso", "Resonance"}, {"e1_amt", "Env Amount"}, {"drive", "Drive"},
+                             {"keyamt", "Key Amount"}, {"overdrive", "Overdrive"}})
+        remote.addParam(id, label, "FILTER");
+    for (auto [id, label] : {std::pair{"e1_att", "F Attack"}, {"e1_dec", "F Decay"}, {"e1_sus", "F Sustain"}, {"e1_rel", "F Release"},
+                             {"e2_att", "A Attack"}, {"e2_dec", "A Decay"}, {"e2_sus", "A Sustain"}, {"e2_rel", "A Release"}})
+        remote.addParam(id, label, "ENVELOPES");
+    for (auto [id, label] : {std::pair{"fx_mix", "FX Mix"}, {"fx_misc", "FX Fback"}, {"rev_mix", "Reverb"}, {"rev_decay", "Rev Decay"},
+                             {"vintage", "Vintage"}, {"pgm_vol", "Volume"}})
+        remote.addParam(id, label, "FX");
+    remote.addParam("arp_on", "Arp", "PERFORM", K::toggle);
+    remote.addParam("seq_play", "Seq", "PERFORM", K::toggle);
+    remote.addParam("unison", "Unison", "PERFORM", K::toggle);
+    remote.addParam("glide", "Glide", "PERFORM", K::toggle);
+    remote.addParam("uni_detune", "Detune", "PERFORM");
+    remote.addParam("glide_rate", "Glide Rate", "PERFORM");
+    remote.addAction("hold", "Hold", "PERFORM", [this] { command(C_HOLD, holdNow.load() ? 0 : 1); }, K::pad);
+    remote.setLitGetter("hold", [this] { return holdNow.load(); });
+    remote.addAction("panic", "Panic", "PERFORM", [this] { command(C_PANIC); }, K::pad);
+    remote.setPresetHooks([this](int d) {
+                              const int n = programCount();
+                              if (n > 0)
+                                  setCurrentProgram((juce::jlimit(0, n - 1, getCurrentProgram()) + d + n) % n);
+                          },
+                          [this] { return programName(); });
+    remote.start();
+}
+
 
 int Fake5Processor::value(int p) const { return (int)std::lround(params[p]->convertFrom0to1(params[p]->getValue())); }
 void Fake5Processor::setValue(int p, int v)

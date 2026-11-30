@@ -1236,6 +1236,9 @@ void Panel::build()
                },
                [] { return false; });
         button(912, 236, [this] { loadSyx(); }, [] { return false; });   /* LOAD SYX: a Take 5's own sounds */
+        /* PHONE (under PROGRAM, across from LOAD SYX): the phone remote's QR code, lit while the remote is on */
+        button(620, 236, [this] { proc.remote.showPanel(*this, juce::Rectangle<int>(48, 30).withCentre({620, 236})); },
+               [this] { return proc.remote.isEnabled(); });
     }
     /* CLOCK */
     enc(978, R1 - 4, P_BPM);
@@ -1546,6 +1549,7 @@ void Panel::paintBackground(juce::Graphics &g, float sc)
     underB(912, 96, "compare");
     underB(912, 168, "write");
     underB(912, 236, "load syx");
+    underB(620, 236, "phone");
     {
         auto o = Rectangle<float>(666, 60, 200, 118).expanded(5.0f);
         g.setColour(Colour(0xff111214));
