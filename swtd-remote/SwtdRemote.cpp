@@ -128,6 +128,10 @@ namespace swtd::remote
         Server() : juce::Thread ("SWTD phone remote") {}
         ~Server() override { alive->store (false); stop(); }
 
+        // several connections at once: a browser opens spare ones that send nothing for a while, and one of them
+        // must not hold up the page and the polling behind it
+        static constexpr int workers = 6, maxWaiting = 24;
+
         bool start (int firstPort, int count, const juce::String& secret)
         {
             stop();
@@ -151,6 +155,7 @@ namespace swtd::remote
             signalThreadShouldExit();
             listener.close();
             stopThread (3000);
+            pool.removeAllJobs (true, 3000);
             boundPort = 0;
             const juce::ScopedLock sl (lock);
             lastSeen.clear();
@@ -201,7 +206,13 @@ namespace swtd::remote
                     wait (50);
                     continue;
                 }
-                handle (*client);
+                if (pool.getNumJobs() >= maxWaiting) continue;   // far too many at once: this one is just closed
+                std::shared_ptr<juce::StreamingSocket> sock (client.release());
+                pool.addJob ([this, sock]
+                {
+                    if (running.load()) handle (*sock);
+                    sock->close();
+                });
             }
         }
 
@@ -225,8 +236,8 @@ namespace swtd::remote
         {
             std::string head;
             char buf[2048];
-            const auto deadline = msNow() + 2000;
-            while (head.find ("\r\n\r\n") == std::string::npos && head.size() < 8192 && msNow() < deadline)
+            const auto deadline = msNow() + 4000;
+            while (head.find ("\r\n\r\n") == std::string::npos && head.size() < 8192 && msNow() < deadline && running.load())
             {
                 if (s.waitUntilReady (true, 200) != 1) continue;
                 const int n = s.read (buf, (int) sizeof (buf), false);
@@ -247,7 +258,7 @@ namespace swtd::remote
                 const int len = low.fromFirstOccurrenceOf ("content-length:", false, false).trim().getIntValue();
                 if (headEnd == std::string::npos || len <= 0 || len > 32768) { respond (s, 404, "text/plain", "Not found"); return; }
                 std::string body = head.substr (headEnd + 4);
-                while ((int) body.size() < len && msNow() < deadline + 2000)
+                while ((int) body.size() < len && msNow() < deadline + 2000 && running.load())
                 {
                     if (s.waitUntilReady (true, 200) != 1) continue;
                     const int n = s.read (buf, (int) sizeof (buf), false);
@@ -314,6 +325,7 @@ namespace swtd::remote
         }
 
         juce::StreamingSocket listener;
+        juce::ThreadPool pool { juce::ThreadPoolOptions{}.withThreadName ("SWTD phone remote").withNumberOfThreads (workers) };
         std::atomic<bool> running { false };
         std::atomic<int> boundPort { 0 };
         std::string key;
@@ -1012,7 +1024,7 @@ namespace swtd::remote
                             bottom.removeFromTop (18), juce::Justification::centredLeft);
                 g.setColour (panelDim);
                 g.setFont (juce::FontOptions (12.0f));
-                g.drawFittedText ("Windows may ask once about network access: allow it for private networks.",
+                g.drawFittedText ("The first time, Windows and the phone ask about network access: allow it (private networks).",
                                   bottom.removeFromTop (34), juce::Justification::topLeft, 2);
             }
 
