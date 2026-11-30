@@ -81,6 +81,27 @@ automation, ...); it never changes the value.
 
 **Section zoom:** click a section's name (MIXER or ARPEGGIATOR) and that section fills the window, sharp and fully playable. The X, ESC, a click beside it or on its name again brings the whole panel back.
 
+## Hardware link (your real Take 5)
+
+**TAKE 5** (bottom, left of **?**) opens the hardware link. FAKE5 opens the Take 5's MIDI ports itself (a VST3 host
+passes no SysEx to a plugin):
+
+- **CONNECT** to the Take 5's MIDI IN and OUT (USB or DIN), **FIND** asks it who it is. On the Take 5: globals,
+  MIDI SysEx **On** and its cable (USB or MIDI) as connected; for FOLLOW, MIDI Param Receive **NRPN**.
+- **GET THE SOUND PLAYING**, a program, a **BANK** or **ALL**: into the library (`Documents/FAKE5/Take 5 Library`,
+  one `.syx` per sound, exactly as the Take 5 sent it). A dump the Take 5 sends by itself lands there too.
+- In the library: **LOAD INTO THE PLUGIN** (or a double-click), **PLAY ON SYNTH** (its edit buffer: nothing stored
+  there), **WRITE INTO THE SYNTH** (a program place, after asking), **RENAME**, **DELETE**, **IMPORT .SYX**.
+- **SEND THIS SOUND**: FAKE5's sound to the Take 5. What a Take 5 sound holds that FAKE5 does not know stays as it
+  came from the Take 5.
+- **FOLLOW**: turn a knob in FAKE5 and the Take 5 turns with it (NRPN, only what changed; another preset: the whole
+  sound at once).
+- Windows lets only one program use a MIDI port: if the DAW holds it, FAKE5 says so (switch it off in the DAW's MIDI
+  settings, or give the DAW the DIN port and FAKE5 the USB port).
+
+The link is a building block for all swtdr34mz plugins (`swtd-hw/`); what a synth is (its SysEx, its NRPN numbers)
+is a description in `swtd-hw/synths/`, shared with 0MN1.
+
 ## Phone remote
 
 **PHONE** (under PROGRAM in SETTINGS, across from LOAD SYX): switch it on and scan the QR code with your phone (same Wi-Fi). The phone gets the filter, both envelopes, effect and reverb, vintage and volume, ARP / SEQ / UNISON / GLIDE, detune, glide rate, HOLD, PANIC and the programs (< >).

@@ -84,6 +84,17 @@ int main(int argc, char **argv)
             return 1;
     }
     auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, scale);
+    if (auto *hwshot = std::getenv("HWSHOT")) {   /* the hardware link's panel, over the editor */
+        for (auto *c : ed->getChildren())
+            if (juce::String(typeid(*c).name()).contains("LinkButton"))
+                proc.hw.showPanel(*c);
+        auto im2 = ed->createComponentSnapshot(ed->getLocalBounds(), true, scale);
+        juce::File f2(hwshot);
+        f2.deleteFile();
+        juce::FileOutputStream os2(f2);
+        juce::PNGImageFormat().writeImageToStream(im2, os2);
+        std::printf("wrote %s\n", hwshot);
+    }
     juce::File f = juce::File::getCurrentWorkingDirectory().getChildFile(out);
     f.deleteFile();
     juce::FileOutputStream os(f);

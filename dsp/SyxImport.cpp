@@ -198,9 +198,12 @@ int destOut(int md)
 /* the program's bytes: every field LOAD SYX reads, written back. 4106 of them: the MIDI implementation names "4096
    bytes", but its message length (4693 packed bytes in an edit buffer dump) is what 4106 bytes pack to */
 constexpr size_t PROGRAM_BYTES = 4106;
-std::vector<uint8_t> unconvert(const Program &p)
+std::vector<uint8_t> unconvert(const Program &p, const std::vector<uint8_t> *base = nullptr)
 {
     std::vector<uint8_t> d(PROGRAM_BYTES, 0);
+    if (base != nullptr)
+        for (size_t i = 0; i < d.size() && i < base->size(); i++)
+            d[i] = (*base)[i];
     const int16_t *q = p.p;
     auto set = [&d](size_t i, int v) { d[i] = (uint8_t)clampi(v, 0, 255); };
     auto up = [](int v) { return clampi((int)std::lround(v * 255.0 / 127.0), 0, 255); };   /* 0..127 to 0..255 */
@@ -351,6 +354,10 @@ std::vector<uint8_t> exportTake5Syx(const Program &p, int bank, int program)
     out.push_back(0xF7);
     return out;
 }
+
+bool take5FromRaw(const std::vector<uint8_t> &raw, Program &out) { return convert(raw, out); }
+
+std::vector<uint8_t> take5ToRaw(const Program &p, const std::vector<uint8_t> *base) { return unconvert(p, base); }
 
 std::vector<Program> importTake5Syx(const uint8_t *data, size_t size)
 {
