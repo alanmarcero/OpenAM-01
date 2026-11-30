@@ -7,6 +7,7 @@
 #include "Engine.h"
 #include "Presets.h"
 #include "SyxImport.h"
+#include <cstring>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -69,6 +70,27 @@ int main(int argc, char **argv)
         std::printf("%s: %d programs\n", argv[a], (int)im.size());
         CHECK(!im.empty(), "%s: no programs", argv[a]);
         progs.insert(progs.end(), im.begin(), im.end());
+    }
+    /* SAVE SYX: every program out as a Take 5 edit buffer dump and back in through LOAD SYX: the same sound (but for
+       what the Take 5 keeps coarser: the noise in steps of 2, a synced effect time, a reverb mix under 3 when on) */
+    {
+        int diffs = 0;
+        for (int i = 0; i < NFACTORY; i++) {
+            auto b = exportTake5Syx(FACTORY[i]);
+            CHECK(b.size() == 4698 && b[0] == 0xF0 && b[3] == 0x03 && b.back() == 0xF7, "%s: SAVE SYX's message", FACTORY[i].name);
+            for (size_t k = 1; k + 1 < b.size(); k++)
+                CHECK(b[k] < 0x80, "%s: a data byte over 127", FACTORY[i].name);
+            auto back = importTake5Syx(b.data(), b.size());
+            CHECK(back.size() == 1, "%s: SAVE SYX not read back", FACTORY[i].name);
+            if (back.size() != 1)
+                continue;
+            CHECK(std::strcmp(back[0].name, FACTORY[i].name) == 0, "%s: name came back as %s", FACTORY[i].name, back[0].name);
+            for (int k = 0; k < NPARAM; k++)
+                if (back[0].p[k] != FACTORY[i].p[k] && k != P_NOISE && k != P_FX_TIME && k != P_REV_MIX &&
+                    !(k == P_O2_PITCH && FACTORY[i].p[k] > PARAMS[k].hi))
+                    diffs++;
+        }
+        CHECK(diffs == 0, "SAVE SYX: %d values did not come back", diffs);
     }
     const int NP = (int)progs.size();
     const Program *PR = progs.data();

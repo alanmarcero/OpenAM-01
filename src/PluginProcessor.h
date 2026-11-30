@@ -89,6 +89,8 @@ public:
     int writeProgram(const juce::String &name);
     /* LOAD SYX: a Take 5's .syx into the user's programs (one file each, in the file's order); how many, -1: none */
     int importSyx(const juce::File &syx);
+    /* SAVE SYX: the sound as it is now as a Take 5 edit buffer dump (.syx), to send to a Take 5; false: not written */
+    bool exportSyx(const juce::File &syx) const;
     int importedFirst = -1;                      /* (the first of them, as a program number) */
     std::vector<juce::File> userFiles;
     f5::Program currentProgram() const;          /* the sound as it is now, whole */

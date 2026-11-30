@@ -179,6 +179,179 @@ bool convert(const std::vector<uint8_t> &d, Program &p)
 }
 } // namespace
 
+namespace
+{
+/* FAKE5's mod destination as the Take 5 stores it (-1: it has none) */
+int destOut(int md)
+{
+    if (md <= 16)
+        return md;
+    if (md >= MD_OVERDRIVE && md <= MD_LFO1_FREQ)
+        return md - 1;
+    if (md == MD_LFO2_FREQ)
+        return 28;
+    if (md > MD_LFO_FREQ)
+        return md - 2;
+    return -1;   /* Vintage, LFO ALL FREQ */
+}
+
+/* the program's bytes: every field LOAD SYX reads, written back. 4106 of them: the MIDI implementation names "4096
+   bytes", but its message length (4693 packed bytes in an edit buffer dump) is what 4106 bytes pack to */
+constexpr size_t PROGRAM_BYTES = 4106;
+std::vector<uint8_t> unconvert(const Program &p)
+{
+    std::vector<uint8_t> d(PROGRAM_BYTES, 0);
+    const int16_t *q = p.p;
+    auto set = [&d](size_t i, int v) { d[i] = (uint8_t)clampi(v, 0, 255); };
+    auto up = [](int v) { return clampi((int)std::lround(v * 255.0 / 127.0), 0, 255); };   /* 0..127 to 0..255 */
+    set(0, q[P_O1_OCT] + 2);
+    set(1, q[P_O2_OCT] + 2);
+    int f1 = clampi(q[P_O1_PITCH] + 700, 0, 65535), f2 = clampi(q[P_O2_PITCH] + 700, 0, 65535);
+    set(2, f1 & 255); set(4, f1 >> 8);
+    set(3, f2 & 255); set(5, f2 >> 8);
+    set(6, clampi(q[P_O1_SHAPE] * 2, 0, 254));
+    set(7, clampi(q[P_O2_SHAPE] * 2, 0, 254));
+    set(8, (int)std::lround(q[P_GLIDE_RATE] * q[P_O1_GLIDE] / 127.0));
+    set(9, (int)std::lround(q[P_GLIDE_RATE] * q[P_O2_GLIDE] / 127.0));
+    set(10, q[P_O1_KEY]);
+    set(11, q[P_O2_KEY]);
+    set(12, q[P_SYNC]);
+    set(19, q[P_GLIDE_MODE]);
+    set(20, q[P_GLIDE]);
+    set(21, q[P_PB_UP]);
+    set(22, q[P_PB_DOWN]);
+    set(23, q[P_O1_LEVEL]);
+    set(24, q[P_O2_LEVEL]);
+    set(25, q[P_SUB]);
+    set(26, 64 + q[P_NOISE] / 2);
+    set(218, q[P_FM] ? 1 : 0);
+    set(27, q[P_CUTOFF] & 255);
+    set(28, q[P_CUTOFF] >> 8);
+    set(29, up(q[P_RESO]));
+    set(30, q[P_DRIVE]);
+    set(31, q[P_KEYAMT]);
+    set(34, q[P_PGM_VOL]);
+    set(35, q[P_UNISON]);
+    set(36, q[P_UNI_VOICES] - 1);
+    set(37, q[P_UNI_DETUNE]);
+    set(43, q[P_VINTAGE]);
+    set(44, q[P_OVERDRIVE]);
+    set(45, q[P_FX_ON]);
+    set(46, q[P_FX_TYPE] + 1);
+    set(47, q[P_FX_MIX]);
+    set(48, up(q[P_FX_TIME]));
+    set(49, up(q[P_FX_MISC]));
+    set(50, q[P_FX_SYNC]);
+    set(51, clampi((int)std::lround((q[P_FX_TIME] - 5) * 11.0 / 128.0), 0, 10));
+    set(54, q[P_REV_ON]);
+    set(56, q[P_REV_ON] ? std::max<int>(q[P_REV_MIX], 3) : q[P_REV_MIX]);
+    set(57, up(q[P_REV_DAMP]));
+    set(58, up(q[P_REV_PREDELAY]));
+    set(59, up(q[P_REV_DECAY]));
+    set(60, 64 + q[P_REV_TONE] * 3);
+    for (size_t l = 0; l < 2; l++) {
+        int b = P_LFO1 + (int)l * LFO_N;
+        set(63 + l, up(q[b + LFO_FREQ]));
+        set(65 + l, q[b + LFO_AMT] + 127);
+        set(67 + l, q[b + LFO_SHAPE]);
+        set(69 + l, q[b + LFO_SYNC]);
+        set(71 + l, std::max(0, destOut(q[b + LFO_DEST])));
+        set(73 + l, clampi((q[b + LFO_FREQ] - 4 + 4) / 8, 0, 15));
+        set(75 + l, q[b + LFO_RESET]);
+        set(77 + l, q[b + LFO_SLEW]);
+    }
+    set(83, q[P_E1_AMT] + 127);
+    set(84, q[P_E2_AMT]);
+    set(86, q[P_E1_VEL]);
+    set(87, q[P_E2_VEL]);
+    set(89, q[P_E1_ATT]);
+    set(90, q[P_E2_ATT]);
+    set(92, q[P_E1_DEC]);
+    set(93, q[P_E2_DEC]);
+    set(95, q[P_E1_SUS]);
+    set(96, q[P_E2_SUS]);
+    set(98, q[P_E1_REL]);
+    set(99, q[P_E2_REL]);
+    set(107, q[P_ENV_ROUTING]);
+    set(108, std::max(0, destOut(q[P_E1_DEST])));
+    set(173, q[P_BPM]);
+    set(175, q[P_ARP_ON]);
+    set(177, q[P_SEQ_PLAY]);
+    set(181, q[P_ENV_REPEAT]);
+    set(182, q[P_O2_BYPASS]);
+    set(219, q[P_ARP_MODE]);
+    set(220, q[P_ARP_OCT] - 1);
+    set(221, q[P_ARP_REPEAT]);
+    set(222, q[P_DIVIDE]);
+    /* the 16 slots; VOICE SPREAD becomes Voice Spread to Panning in a free one */
+    int free = -1;
+    for (size_t s = 0; s < NMOD; s++) {
+        int src = q[P_MOD1 + (int)s * MOD_N + MOD_SRC], amt = q[P_MOD1 + (int)s * MOD_N + MOD_AMT];
+        int dst = destOut(q[P_MOD1 + (int)s * MOD_N + MOD_DST]);
+        bool used = src > 0 && amt != 0 && dst > 0;
+        set(109 + s, used ? src : 0);
+        set(125 + s, used ? amt + 127 : 127);
+        set(157 + s, used ? dst : 0);
+        if (!used && free < 0)
+            free = (int)s;
+    }
+    if (q[P_SPREAD] > 20 && free >= 0) {
+        set(109 + (size_t)free, MS_SPREAD);
+        set(125 + (size_t)free, q[P_SPREAD] - 20 + 127);
+        set(157 + (size_t)free, destOut(MD_PAN));
+    }
+    /* the name, padded with spaces */
+    for (size_t i = 0; i < NAME_LEN; i++) {
+        char c = i < std::strlen(p.name) ? p.name[i] : ' ';
+        set(195 + i, c >= 32 && c < 127 ? c : ' ');
+    }
+    /* the sequence: up to five notes a step, one on each track; an empty place is left as the Take 5 makes it
+       (C4 at 100) */
+    for (size_t t = 0; t < 5; t++)
+        for (size_t st = 0; st < (size_t)SEQ_STEPS; st++) {
+            set(313 + t * 128 + st, 60);
+            set(313 + t * 128 + 64 + st, 100);
+        }
+    for (int st = 0; st < SEQ_STEPS && st < p.seq.length; st++) {
+        size_t t = 0;
+        for (int n = 0; n < SEQ_NOTES && t < 5; n++) {
+            int nt = p.seq.note[st][n];
+            if (nt < 2)
+                continue;
+            set(313 + t * 128 + (size_t)st, nt - 2);
+            set(313 + t * 128 + 64 + (size_t)st, clampi(p.seq.vel[st][n], 1, 127));
+            t++;
+        }
+    }
+    return d;
+}
+} // namespace
+
+std::vector<uint8_t> exportTake5Syx(const Program &p, int bank, int program)
+{
+    auto d = unconvert(p);
+    std::vector<uint8_t> out = { 0xF0, 0x01, 0x35 };
+    if (program < 0)
+        out.push_back(0x03);
+    else {
+        out.push_back(0x02);
+        out.push_back((uint8_t)clampi(bank, 0, 15));
+        out.push_back((uint8_t)clampi(program, 0, 15));
+    }
+    /* Sequential's packed MS-bit format: each 7 bytes go out as 8, their top bits gathered in the first */
+    for (size_t k = 0; k < d.size(); k += 7) {
+        uint8_t hb = 0;
+        size_t n = std::min<size_t>(7, d.size() - k);
+        for (size_t j = 0; j < n; j++)
+            hb |= (uint8_t)(((d[k + j] >> 7) & 1) << j);
+        out.push_back(hb);
+        for (size_t j = 0; j < n; j++)
+            out.push_back((uint8_t)(d[k + j] & 0x7F));
+    }
+    out.push_back(0xF7);
+    return out;
+}
+
 std::vector<Program> importTake5Syx(const uint8_t *data, size_t size)
 {
     std::vector<Program> out;

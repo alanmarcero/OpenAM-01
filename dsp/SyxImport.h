@@ -12,4 +12,11 @@ namespace f5
 {
 /* every Take 5 program dump (F0 01 35 02 / 03 ...) in the bytes, in order; none: empty */
 std::vector<Program> importTake5Syx(const uint8_t *data, size_t size);
+
+/* SAVE SYX: a FAKE5 program as a Take 5 program dump, the other way round. program < 0: an edit buffer dump
+ * (F0 01 35 03: the Take 5 plays it, nothing in its memory is overwritten until WRITE is pressed there); else a
+ * program dump into bank (0..15) / program (0..15) of the Take 5's memory. What the Take 5 has no place for is left
+ * out: FAKE5's own extras (chord memory, the envelopes' delay, a 6th to 10th note on a step, Vintage and LFO ALL FREQ
+ * as mod destinations). The bytes whose meaning is not known stay 0. */
+std::vector<uint8_t> exportTake5Syx(const Program &p, int bank = -1, int program = -1);
 } // namespace f5

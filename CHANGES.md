@@ -4,6 +4,10 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml), the
 downloads are built into it, and the website and the Discord post follow.
 
+## 1.3.0
+- New: SAVE SYX. Your sound as a Take 5 SysEx file: open the program list and choose "Save this sound as Take 5 SysEx (.syx)" (or Save as Take 5 SysEx on the GLOBAL page). Send the file to your Take 5 with SysEx Librarian, MIDI-OX or your DAW: the Take 5 plays the sound, and WRITE on the Take 5 stores it. Nothing on the Take 5 is overwritten just by sending it. (Request from GerenM, thanks!)
+- FAKE5's own extras (chord memory, envelope delay, more than five notes on a sequencer step) have no place on the Take 5 and are left out.
+
 ## 1.2.1
 <!-- no-announce -->
 New: a Mac installer (.pkg). Double-click it and the VST3, the AU and the standalone app go into the right folders - no copying and no Terminal (xattr) step any more. The first time, macOS asks once: System Settings -> Privacy & Security -> Open Anyway. Under Customize you can leave parts out.
