@@ -1,12 +1,15 @@
 # Builds FAKE5 for Windows (VST3, Standalone) and the Mac (VST3, AU, Standalone; Apple Silicon and Intel) and Linux (VST3, LV2, Standalone) on every
 # push. The zips are under the run's "Artifacts"; a tag v* (or a release published on GitHub) also puts them in its
 # release.
+# Mac runners are scarce (a few at a time for the whole account): the Mac builds only on a release (tag, release,
+# manual run) and on a pull request labelled 'mac' (set right before the merge) - not on every push.
 name: build
 on:
   push:
     branches: [main]
     tags: ['v*']
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
   release:
     types: [published]
@@ -19,6 +22,11 @@ env:
   LINUX_DEPS: >-
     libasound2-dev libjack-jackd2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev
     libxcomposite-dev libxrender-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev
+
+# a pull request's older runs stop when a newer one starts
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # the engine's tests (tests/engine_tests.cpp): every program at three rates, every effect and the reverb, FM, unison,
@@ -107,13 +115,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            name: Windows
-          - os: macos-15-intel
-            name: macOS
-          - os: ubuntu-22.04
-            name: Linux
+        include: ${{ fromJSON((github.event_name == 'release' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || contains(github.event.pull_request.labels.*.name, 'mac')) && '[{"os":"windows-latest","name":"Windows"},{"os":"macos-15-intel","name":"macOS"},{"os":"ubuntu-22.04","name":"Linux"}]' || '[{"os":"windows-latest","name":"Windows"},{"os":"ubuntu-22.04","name":"Linux"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:

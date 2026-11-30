@@ -10,6 +10,7 @@
  * the destination, as on the Take 5. With the mouse: the wheel over the display is VALUE, a click picks from a list
  * (on the home page: a program). */
 #pragma once
+#include "TipsText.h"
 #include "PluginProcessor.h"
 #include "ui/Look.h"
 #include "SectionZoom.h"
@@ -96,5 +97,8 @@ private:
     juce::SharedResourcePointer<f5ui::UiResources> resources;   // (before the panel: freed after it)
     Fake5Panel panel;
     szoom::Driver zoom{*this, panel, (float)Fake5Panel::W, (float)Fake5Panel::H, f5ui::col::legend, f5ui::col::legend, &panel.sharp};   /* (the section zoom) */
+    /* tooltips (the control under the mouse: its name and the manual's line) and the ? button (SwtdHelp.h) */
+    swtd::Tips tips { this, "fake5", kTips };
+    swtd::HelpButton help { "fake5" };
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Fake5Editor)
 };

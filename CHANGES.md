@@ -4,9 +4,12 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml), the
 downloads are built into it, and the website and the Discord post follow.
 
-## 1.4.1
+## 1.5.1
 <!-- no-announce -->
 Fix: the phone remote connects at once - a phone browser's spare connections no longer hold it up, so no more scanning the QR code twice. The PHONE panel now says that Windows and the phone each ask once about network access.
+
+## 1.5.0
+New: TOOLTIPS. Hold the mouse over any knob, fader or button: its name and one line on what it does (the same words as in the new manual). New: the ? button: it opens the manual, and switches the tooltips off and on again (for all swtdr34mz plugins at once).
 
 ## 1.4.0
 New: PHONE REMOTE. Click PHONE in SETTINGS (under PROGRAM), switch it on and scan the QR code with your phone (same Wi-Fi). The phone gets the filter, both envelopes, the effect and the reverb, Arp / Seq / Unison / Glide, HOLD, PANIC and the programs - nothing to install. Windows may ask once about network access: allow it for private networks.
