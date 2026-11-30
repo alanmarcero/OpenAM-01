@@ -1811,6 +1811,9 @@ Fake5Editor::Fake5Editor(Fake5Processor &p) : AudioProcessorEditor(&p), proc(p),
     setSize((int)std::lround(W * s), (int)std::lround(H * s));
     addAndMakeVisible(help);
     help.place(0.835f, 0.962f, 0.016f);
+    hwButton = proc.hw.makeButton("TAKE 5");
+    addAndMakeVisible(*hwButton);
+    placeHw();
     tips.setFinder([this](juce::Component &c, juce::Point<int> pt) -> swtd::Found {
         juce::ignoreUnused(c, pt);
         swtd::Found f;
@@ -1822,6 +1825,7 @@ Fake5Editor::Fake5Editor(Fake5Processor &p) : AudioProcessorEditor(&p), proc(p),
 void Fake5Editor::resized()
 {
     help.place(0.835f, 0.962f, 0.016f);
+    placeHw();
     float s = (float)getWidth() / (float)Fake5Panel::W;
     zoom.resized();                          /* (the panel\'s scale, or the zoomed section\'s) */
     if (!sized)

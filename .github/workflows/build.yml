@@ -127,7 +127,7 @@ jobs:
 
       - name: configure
         shell: bash
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release $([ "$RUNNER_OS" = Linux ] && echo -DFAKE5_HWTEST=ON)
 
       - name: build
         shell: bash
@@ -188,6 +188,15 @@ jobs:
           # the installer: VST3, AU and app in their folders, no xattr step (packaging/macos/build_pkg.sh)
           packaging/macos/build_pkg.sh "$o" "$o.pkg"
           tar -czf $o.tar.gz $o   # (the same as a .tar.gz: some Macs' unzip had lost the plugins' signatures)
+
+      - name: hardware link test (Linux)
+        # the hardware link (swtd-hw/) against a pretend Take 5: inquiry, GET (the synth counting from 0 and from 1),
+        # the library, sending back byte for byte, FOLLOW's NRPNs (tests/hw_tests.cpp)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cmake --build build --config Release --target Fake5HwTests --parallel 4
+          xvfb-run -a build/Fake5HwTests_artefacts/Release/Fake5HwTests swtd-hw/synths/sequential-take-5.json
 
       - name: pluginval (Linux)
         # the same check as on Windows, in a virtual screen. Up to three tries: pluginval's own VST3 host (stock JUCE 8

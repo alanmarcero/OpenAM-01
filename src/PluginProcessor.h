@@ -11,6 +11,7 @@
 #include "Engine.h"
 #include "Presets.h"
 #include "SwtdRemote.h"
+#include "SwtdHw.h"
 
 class Fake5Processor : public juce::AudioProcessor
 {
@@ -133,8 +134,13 @@ public:
     /* the phone remote (swtd-remote/): the main controls from a phone on the Wi-Fi */
     swtd::remote::Remote remote{"FAKE5", juce::Colour(0xffe8382f), this};
 
+    /* the hardware link (swtd-hw/): a real Take 5's sounds into a library and back, FOLLOW turns its knobs */
+    swtd::hw::Session hw{"FAKE5"};
+    void loadSound(const f5::Program &p);         /* a sound into the plugin, as an edit (its name with it) */
+
 private:
     void setupRemote();
+    void setupHardware();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Fake5Processor)
 };

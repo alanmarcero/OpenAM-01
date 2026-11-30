@@ -4,6 +4,7 @@
 #include "PanelDialog.h"
 #include "PluginEditor.h"
 #include "SyxImport.h"
+#include "BinaryData.h"
 
 using namespace f5;
 
@@ -47,6 +48,37 @@ Fake5Processor::Fake5Processor()
     live = FACTORY[0];
     applyProgram(FACTORY[0], true);
     setupRemote();
+    setupHardware();
+}
+
+/* the hardware link: the Take 5's description (swtd-hw/synths/, shared with 0MN1), its bytes to FAKE5's sound and
+ * back (dsp/SyxImport), and what FOLLOW sends that a dump does not hold */
+void Fake5Processor::setupHardware()
+{
+    juce::String err;
+    hw.setProfile(swtd::hw::Profile::fromJson(juce::String::fromUTF8(BinaryData::sequentialtake5_json, BinaryData::sequentialtake5_jsonSize), err));
+    jassert(hw.profile() != nullptr);
+    hw.hooks.load = [this](const swtd::hw::Dump &d) {
+        Program p;
+        if (take5FromRaw(d.raw, p))
+            loadSound(p);
+    };
+    hw.hooks.current = [this](const swtd::hw::Dump *base, std::vector<uint8_t> &raw) {
+        raw = take5ToRaw(currentProgram(), base ? &base->raw : nullptr);
+        return true;
+    };
+    hw.hooks.extras = [this](std::vector<std::pair<int, int>> &x) {
+        x = {{41, value(P_E1_DEL)}, {48, value(P_E2_DEL)}, {59, value(P_UNI_KEYMODE)}, {60, value(P_UNI_RETRIG)},
+             {168, value(P_ARP_RELATCH)}, {169, value(P_SPLIT_1)}, {171, value(P_SPLIT_2)}};
+    };
+}
+
+void Fake5Processor::loadSound(const Program &p)
+{
+    compare = false;
+    applyProgram(p, true);
+    setProgramName(juce::String(p.name));
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
 }
 
 /* the phone remote: filter, envelopes, effects, arp / seq / unison / glide, HOLD, PANIC and the programs (< >) */

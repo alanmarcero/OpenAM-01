@@ -19,4 +19,9 @@ std::vector<Program> importTake5Syx(const uint8_t *data, size_t size);
  * out: FAKE5's own extras (chord memory, the envelopes' delay, a 6th to 10th note on a step, Vintage and LFO ALL FREQ
  * as mod destinations). The bytes whose meaning is not known stay 0. */
 std::vector<uint8_t> exportTake5Syx(const Program &p, int bank = -1, int program = -1);
+
+/* the hardware link (swtd-hw/): a Take 5 program's unpacked bytes and FAKE5's program, both ways. To the bytes over
+ * base (a dump that came from the Take 5): what FAKE5 does not know of the sound stays as it was there. */
+bool take5FromRaw(const std::vector<uint8_t> &raw, Program &out);
+std::vector<uint8_t> take5ToRaw(const Program &p, const std::vector<uint8_t> *base = nullptr);
 } // namespace f5
