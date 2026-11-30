@@ -240,6 +240,9 @@ private:
     float shownPos = -1.0f, startY = 0.0f, acc = 0.0f, bodyScale = 0.0f, startV = 0.0f;
     bool rightClick = false;
     juce::Image body;
+public:
+    /* the tooltip's parameter (SwtdHelp.h): as the host's right-click menu has it */
+    swtd::Found tip() { swtd::Found f; f.param = target ? target() : nullptr; return f; }
 };
 
 /* ------------------------------------------------------------------------------ a button --- */
@@ -307,6 +310,9 @@ private:
     bool lit = false, down = false;
     juce::Image cache[8];
     float cacheScale = 0.0f;
+public:
+    /* the tooltip's parameter (SwtdHelp.h): as the host's right-click menu has it */
+    swtd::Found tip() { swtd::Found f; f.param = param ? param() : nullptr; return f; }
 };
 
 /* ----------------------------------------------------------------------------- LEDs --- */
@@ -368,6 +374,9 @@ private:
     std::function<float(int)> level;
     std::function<void(int)> pick;
     std::vector<float> shown;
+public:
+    /* the tooltip's parameter (SwtdHelp.h): as the host's right-click menu has it */
+    swtd::Found tip() { swtd::Found f; f.param = param ? param() : nullptr; return f; }
 };
 
 /* --------------------------------------------------------------------- the program display --- */
@@ -1800,10 +1809,19 @@ Fake5Editor::Fake5Editor(Fake5Processor &p) : AudioProcessorEditor(&p), proc(p),
     s = juce::jlimit(0.4, fit, s);
     sized = true;
     setSize((int)std::lround(W * s), (int)std::lround(H * s));
+    addAndMakeVisible(help);
+    help.place(0.835f, 0.962f, 0.016f);
+    tips.setFinder([this](juce::Component &c, juce::Point<int> pt) -> swtd::Found {
+        juce::ignoreUnused(c, pt);
+        swtd::Found f;
+        if (auto *k = dynamic_cast<Knob *>(&c)) f = k->tip(); else if (auto *k = dynamic_cast<Btn *>(&c)) f = k->tip(); else if (auto *k = dynamic_cast<Leds *>(&c)) f = k->tip();
+        return f;
+    });
 }
 
 void Fake5Editor::resized()
 {
+    help.place(0.835f, 0.962f, 0.016f);
     float s = (float)getWidth() / (float)Fake5Panel::W;
     zoom.resized();                          /* (the panel\'s scale, or the zoomed section\'s) */
     if (!sized)
