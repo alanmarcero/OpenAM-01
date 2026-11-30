@@ -90,6 +90,14 @@ class Fake5Editor : public juce::AudioProcessorEditor
 public:
     explicit Fake5Editor(Fake5Processor &);
     void resized() override;
+    void placeHw()                               /* (in the bottom strip, left of ?, as tall as it) */
+    {
+        if (hwButton == nullptr)
+            return;
+        float W = (float)getWidth(), H = (float)getHeight(), h = juce::jmax(16.0f, 0.016f * W);
+        hwButton->setBounds(juce::Rectangle<float>(h * 4.2f, h).withCentre({0.79f * W, 0.962f * H}).toNearestInt());
+        hwButton->toFront(false);
+    }
     bool sized = false;                      /* (resizes during the constructor keep nothing) */
 
 private:
@@ -100,5 +108,7 @@ private:
     /* tooltips (the control under the mouse: its name and the manual's line) and the ? button (SwtdHelp.h) */
     swtd::Tips tips { this, "fake5", kTips };
     swtd::HelpButton help { "fake5" };
+    /* TAKE 5: the hardware link's button (left of ?): its panel over the window */
+    std::unique_ptr<juce::Component> hwButton;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Fake5Editor)
 };
