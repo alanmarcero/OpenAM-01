@@ -366,8 +366,11 @@ void drawSevenSeg(juce::Graphics &g, juce::Rectangle<float> r, const juce::Strin
 void drawLegend(juce::Graphics &g, const juce::String &t, juce::Rectangle<float> r, float size, juce::Justification j, juce::Colour c)
 {
     g.setColour(c);
-    g.setFont(font(Face::title, size).withExtraKerningFactor(0.03f));
-    g.drawFittedText(t, r.toNearestInt(), j, 2, 0.75f);
+    const float h = legendSize(size);
+    g.setFont(font(Face::title, h).withExtraKerningFactor(0.03f));
+    /* (the box grown with the print, around its middle, so the legend stays where it was) */
+    auto box = r.withSizeKeepingCentre(r.getWidth(), juce::jmax(r.getHeight(), h * 1.15f));
+    g.drawFittedText(t, box.toNearestInt(), j, 2, 0.75f);
 }
 
 void drawWide(juce::Graphics &g, const juce::String &t, juce::Rectangle<float> r, float height, float stretch, juce::Colour c,

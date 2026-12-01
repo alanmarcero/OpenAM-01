@@ -11,6 +11,10 @@
 
 namespace f5ui
 {
+/* the legends' print: the desktop panel prints them larger than set, readable on a 1080p screen (the window at about
+ * 94 %); the MPC skin's pictures keep 1 */
+inline float printScale = 1.0f;
+inline float legendSize(float s) { return printScale > 1.0f ? juce::jmax(s * printScale, juce::jmin(14.5f, s * 1.5f)) : s; }
 namespace col
 {
 const juce::Colour panel{0xff2a2b2e}, plate{0xff545a62}, plateDark{0xff3e434a}, legend{0xfff3f3ef}, dim{0xff9a9c9f},

@@ -646,6 +646,7 @@ template <class T, class... A> T *Panel::add(A &&...a)
 
 Panel::Fake5Panel(Fake5Processor &p) : proc(p)
 {
+    f5ui::printScale = 1.2f;             /* (the desktop panel's legends: larger, readable on a 1080p screen) */
     setLookAndFeel(&look);
     setSize(W, H);
     bank = bankOf(proc.getCurrentProgram());
@@ -1659,8 +1660,8 @@ void Panel::paintBackground(juce::Graphics &g, float sc)
         under(774, O1, "OSC 1 SUB");
         under(672, O2, "OSC 2");
         under(774, O2, "NOISE");
-        small(745, O2 + 26.0f, "pink", 9.0f);
-        small(805, O2 + 26.0f, "white", 9.0f);
+        small(741, O2 + 26.0f, "pink", 7.5f);
+        small(809, O2 + 26.0f, "white", 7.5f);
         small(774, O2 - 40.0f, "0", 9.5f);
         /* FM 2>1: from OSC 2 up to the button */
         g.setColour(col::legend);
@@ -1692,7 +1693,7 @@ void Panel::paintBackground(juce::Graphics &g, float sc)
         small(1103, 410, "Amp", 9.0f, Justification::centredLeft);
         small(1103, 427, "Filter+Amp", 9.0f, Justification::centredLeft);
         small(1103, 444, "Filter+Gate", 9.0f, Justification::centredLeft);
-        drawLegend(g, "ENV ROUTING", Rectangle<float>(1126.0f, 487.0f, 100.0f, 14.0f), 10.0f, Justification::centredLeft);
+        drawLegend(g, "ENV ROUTING", Rectangle<float>(1124.0f, 487.0f, 84.0f, 14.0f), 8.5f, Justification::centredLeft);
         const char *nm[5] = {"ATTACK", "DECAY", "SUSTAIN", "RELEASE", "AMOUNT"};
         for (int i = 0; i < 5; i++) {
             under(ENVX[i], O1, nm[i]);
