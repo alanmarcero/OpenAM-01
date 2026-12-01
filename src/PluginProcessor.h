@@ -26,7 +26,7 @@ public:
 
     juce::AudioProcessorEditor *createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return "FAKE5"; }
+    const juce::String getName() const override { return "F1VE"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
@@ -71,7 +71,7 @@ public:
     f5::SeqData seqCopy() const;
     int chordNotes() const;
 
-    /* the user's programs (WRITE): files in Documents/FAKE5/Programs, after the factory ones */
+    /* the user's programs (WRITE): files in Documents/F1VE/Programs, after the factory ones */
     std::vector<f5::Program> userPrograms;
     static juce::File programFolder();
     void loadUserPrograms();
@@ -132,10 +132,10 @@ private:
 
 public:
     /* the phone remote (swtd-remote/): the main controls from a phone on the Wi-Fi */
-    swtd::remote::Remote remote{"FAKE5", juce::Colour(0xffe8382f), this};
+    swtd::remote::Remote remote{"F1VE", juce::Colour(0xffe8382f), this};
 
     /* the hardware link (swtd-hw/): a real Take 5's sounds into a library and back, FOLLOW turns its knobs */
-    swtd::hw::Session hw{"FAKE5"};
+    swtd::hw::Session hw{"F1VE"};
     void loadSound(const f5::Program &p);         /* a sound into the plugin, as an edit (its name with it) */
 
 private:

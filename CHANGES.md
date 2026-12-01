@@ -1,8 +1,14 @@
-# FAKE5 – changes
+# F1VE (until 1.6 FAKE5) – changes
 
 The newest first. To release a new version: raise the number in VERSION and put its notes here under
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml), the
 downloads are built into it, and the website and the Discord post follow.
+
+## 1.7.0
+<!-- no-announce -->
+- New name: FAKE5 is now F1VE. Old projects load as before; your programs and hardware library move from Documents/FAKE5 to Documents/F1VE by themselves. Delete the old FAKE5 plugin file after installing.
+- New look: a night-blue panel, copper plates, a teal cutoff ring and a new logo; the synthesis plates now sit on top, the controls under them.
+- The hardware link keeps its sounds in Documents/F1VE/Hardware Library (your old library comes along by itself).
 
 ## 1.6.3
 <!-- no-announce -->

@@ -324,6 +324,12 @@ public:
     {
     }
     std::function<juce::RangedAudioParameter *()> param;   /* the parameter it chooses (none: it only shows) */
+    void moveBy(float dy)                                   /* (its LEDs with it: they are kept in the panel's places) */
+    {
+        for (auto &q : pts)
+            q.y += dy;
+        setTopLeftPosition(getX(), getY() + (int)std::lround(dy));
+    }
     void paint(juce::Graphics &g) override
     {
         for (size_t i = 0; i < pts.size(); i++)
@@ -651,6 +657,16 @@ Panel::Fake5Panel(Fake5Processor &p) : proc(p)
     setSize(W, H);
     bank = bankOf(proc.getCurrentProgram());
     build();
+    for (auto *c : getChildren()) {           /* (each control to its band's place) */
+        if (firstOrder)
+            break;
+        auto b = c->getBounds();
+        const float dy = bandShift((float)b.getCentreY());
+        if (auto *l = dynamic_cast<Leds *>(c))
+            l->moveBy(dy);
+        else
+            c->setTopLeftPosition(b.getX(), b.getY() + (int)dy);
+    }
     startTimerHz(30);
 }
 Panel::~Fake5Panel()
@@ -1016,7 +1032,7 @@ void Panel::saveSyx()
     auto name = juce::File::createLegalFileName(proc.getProgramName(proc.getCurrentProgram()).trim());
     chooser = std::make_unique<juce::FileChooser>("Save this sound for a Take 5 (send the .syx to it, then WRITE there)",
                                                   juce::File::getSpecialLocation(juce::File::userHomeDirectory)
-                                                      .getChildFile((name.isEmpty() ? juce::String("FAKE5") : name) + ".syx"),
+                                                      .getChildFile((name.isEmpty() ? juce::String("F1VE") : name) + ".syx"),
                                                   "*.syx;*.SYX");
     juce::Component::SafePointer<Panel> self(this);
     chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles |
@@ -1486,6 +1502,24 @@ void Panel::build()
 /* ------------------------------------------------------------------------------ painting --- */
 void Panel::paintBackground(juce::Graphics &g, float sc)
 {
+    /* the face drawn three times, each time one band of it moved to its place */
+    if (firstOrder) {
+        paintBackgroundRaw(g, sc);
+        return;
+    }
+    const float h = BAND_E - BAND_S;
+    struct B { float y0, y1, dy; };
+    const B bands[3] = {{0.0f, BAND_S, h}, {BAND_S, BAND_E, -BAND_S}, {BAND_E, (float)H, 0.0f}};
+    for (auto &b : bands) {
+        juce::Graphics::ScopedSaveState s(g);
+        g.reduceClipRegion(juce::Rectangle<float>(0.0f, b.y0 + b.dy, (float)W, b.y1 - b.y0).getSmallestIntegerContainer());
+        g.addTransform(juce::AffineTransform::translation(0.0f, b.dy));
+        paintBackgroundRaw(g, sc);
+    }
+}
+
+void Panel::paintBackgroundRaw(juce::Graphics &g, float sc)
+{
     using namespace juce;
     using namespace L;
     const float cap = 36.0f, lipY = 640.0f;
@@ -1499,7 +1533,7 @@ void Panel::paintBackground(juce::Graphics &g, float sc)
         g.setGradientFill(ColourGradient(Colours::black.withAlpha(0.5f), x, 0.0f, Colours::transparentBlack, x + (left ? 10.0f : -10.0f), 0.0f, false));
         g.fillRect(left ? Rectangle<float>(x, 0.0f, 10.0f, lipY) : Rectangle<float>(x - 10.0f, 0.0f, 10.0f, lipY));
     }
-    /* the lip: the maker's tag, FAKE 5 */
+    /* the lip: the maker's tag, F1VE */
     drawTag(g, Rectangle<float>(64.0f, lipY + 13.0f, 230.0f, 26.0f), Colour(0xffe8e8e4));
     drawLogo(g, Rectangle<float>(1560.0f, lipY + 9.0f, 220.0f, 34.0f), Colour(0xfff0f0ec));
 
@@ -1859,5 +1893,12 @@ std::vector<szoom::Section> Fake5Panel::zoomSections()
     v.push_back({{620, 296, 200, 250}, {680, 518, 92, 24}});     /* MIXER */
     v.push_back({{828, 296, 236, 250}, {958, 518, 94, 24}});     /* FILTER */
     v.push_back({{1072, 296, 722, 250}, {1420, 518, 152, 24}});  /* ENVELOPES */
+    for (auto &sec : v) {                      /* (each band at its place) */
+        if (firstOrder)
+            break;
+        const float dy = bandShift(sec.area.getCentreY());
+        sec.area = sec.area.translated(0.0f, dy);
+        sec.tab = sec.tab.translated(0.0f, dy);
+    }
     return v;
 }

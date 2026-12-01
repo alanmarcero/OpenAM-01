@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (FAKE5) */
-/* The look of a Take 5 desktop module: a charcoal powder-coated steel panel with white legends, the synthesis section
- * on raised blue-grey plates, tall black knurled knobs with light grey caps and a white line down the skirt, white
+/* FAKE5's look: a night-blue powder-coated steel panel with white legends, the synthesis section
+ * on raised copper-brown plates, tall black knurled knobs with light grey caps and a white line down the skirt, white
  * scale ticks, small square buttons with a fine grid that glow red from inside, small round red LEDs, the big CUTOFF
- * knob in its orange ring, a red seven-segment display, a blue-white OLED, black anodized end caps and the front lip.
+ * knob in its teal ring, a red seven-segment display, a blue-white OLED, black anodized end caps and the front lip.
  * The fonts are embedded (Fira Sans, Anonymous Pro: SIL OFL, fonts/). */
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -17,8 +17,8 @@ inline float printScale = 1.0f;
 inline float legendSize(float s) { return printScale > 1.0f ? juce::jmax(s * printScale, juce::jmin(14.5f, s * 1.5f)) : s; }
 namespace col
 {
-const juce::Colour panel{0xff2a2b2e}, plate{0xff545a62}, plateDark{0xff3e434a}, legend{0xfff3f3ef}, dim{0xff9a9c9f},
-    line{0xffd9d9d4}, orange{0xffff8a1e}, red{0xffff2a14}, oledBg{0xff02040a}, oled{0xffaee0ff}, oledDim{0xff4d6f88};
+const juce::Colour panel{0xff1b2d38}, plate{0xff6b4f3d}, plateDark{0xff4f3a2e}, legend{0xfff3f3ef}, dim{0xff9a9c9f},
+    line{0xffd9d9d4}, orange{0xff33c9b2}, red{0xffff2a14}, oledBg{0xff02040a}, oled{0xffaee0ff}, oledDim{0xff4d6f88};
 }
 
 enum class Face { label, title, logo, mono };
@@ -70,7 +70,7 @@ void drawLip(juce::Graphics &, juce::Rectangle<float> r);
 void drawWear(juce::Graphics &, juce::Rectangle<float> r, float px, const std::vector<juce::Point<float>> &played);
 void drawScrew(juce::Graphics &, juce::Point<float> c, float r);
 void drawTag(juce::Graphics &, juce::Rectangle<float> r, juce::Colour c = col::legend);
-/* FAKE 5's name, its E three bars (as the Take 5's) */
+/* the name, F1VE: the 1 in the accent */
 void drawLogo(juce::Graphics &, juce::Rectangle<float> r, juce::Colour c = col::legend);
 /* the wave symbols the panel prints (0 triangle, 1 saw, 2 reverse saw, 3 square, 4 S&H; 5 sine, 6 pulse) */
 void drawWaveIcon(juce::Graphics &, juce::Rectangle<float> r, int shape, float thick = 1.3f);

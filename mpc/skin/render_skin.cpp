@@ -670,6 +670,7 @@ int main(int argc, char **argv)
     /* the VST's panel: its own paint, its controls left out */
     {
         Fake5Processor proc;
+        Fake5Panel::firstOrder = true;      /* (the panel's bands as written: the pages are cut from them) */
         Fake5Panel panel(proc);
         panel.setSize(Fake5Panel::W, Fake5Panel::H);
         for (auto *c : panel.getChildren())

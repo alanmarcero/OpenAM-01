@@ -85,7 +85,7 @@ void drawKnob(juce::Graphics &g, juce::Rectangle<float> r, KnobKind kind, bool s
     const float ro = rb * (big ? 0.58f : 0.64f);      /* the chrome ring */
     const float rc = ro * 0.86f;                       /* the cap */
 
-    if (big) {                                         /* CUTOFF's orange ring: a band and its rays */
+    if (big) {                                         /* CUTOFF's accent ring: a band and its rays */
         g.setColour(col::orange);
         Path ring;
         ring.addCentredArc(c.x, c.y, R * 0.80f, R * 0.80f, 0.0f, A0 - 0.06f, A1 + 0.06f, true);
@@ -488,7 +488,7 @@ void drawPanelFace(juce::Graphics &g, juce::Rectangle<float> r, float sc)
     for (int i = 0; i < (int)(r.getWidth() * r.getHeight() / 30000.0f); i++) {
         float x = r.getX() + rnd.nextFloat() * r.getWidth(), y = r.getY() + rnd.nextFloat() * r.getHeight();
         float s = 40.0f + rnd.nextFloat() * 180.0f;
-        Colour c = rnd.nextFloat() < 0.5f ? Colour(0xff3a3b3f) : Colour(0xff1c1d1f);
+        Colour c = rnd.nextFloat() < 0.5f ? col::panel.brighter(0.35f) : col::panel.darker(0.4f);
         g.setGradientFill(ColourGradient(c.withAlpha(0.10f), x, y, c.withAlpha(0.0f), x + s, y, true));
         g.fillEllipse(x - s, y - s, s * 2.0f, s * 2.0f);
     }
@@ -510,7 +510,7 @@ void drawPlate(juce::Graphics &g, juce::Rectangle<float> r, float radius, float 
     p.addRoundedRectangle(r, radius);
     g.setColour(Colours::black.withAlpha(0.28f));       /* (printed thick: the faintest edge) */
     g.strokePath(p, PathStrokeType(1.6f), AffineTransform::translation(0.5f, 1.0f));
-    g.setGradientFill(ColourGradient(Colour(0xff5d636b), r.getX(), r.getY(), Colour(0xff4b5058), r.getX() + r.getWidth() * 0.3f, r.getBottom(), false));
+    g.setGradientFill(ColourGradient(col::plate.brighter(0.08f), r.getX(), r.getY(), col::plateDark, r.getX() + r.getWidth() * 0.3f, r.getBottom(), false));
     g.fillPath(p);
     coat(g, r, sc, 1, &p);
     ColourGradient sh(Colours::white.withAlpha(0.06f), r.getX(), r.getY(), Colours::black.withAlpha(0.10f), r.getRight(), r.getBottom(), false);
@@ -689,7 +689,7 @@ void drawTag(juce::Graphics &g, juce::Rectangle<float> r, juce::Colour c)
 void drawLogo(juce::Graphics &g, juce::Rectangle<float> r, juce::Colour c)
 {
     using namespace juce;
-    /* "FAK", a bar-made E, then "5": heavy, a little extended */
+    /* "F1VE": F and VE in the panel's colour, the 1 in the accent; heavy, leaning a little forward */
     auto f = font(Face::logo, 100.0f);
     auto glyphs = [&](const String &t) {
         GlyphArrangement ga;
@@ -698,28 +698,26 @@ void drawLogo(juce::Graphics &g, juce::Rectangle<float> r, juce::Colour c)
         ga.createPath(p);
         return p;
     };
-    Path a = glyphs("FAK"), five = glyphs("5"), capRef = glyphs("F");
-    auto cb = capRef.getBounds();                       /* the cap height */
-    const float capTop = cb.getY(), capH = cb.getHeight(), stretch = 1.14f;
-    auto ab = a.getBounds();
-    const float gap = capH * 0.10f, eW = capH * 0.56f, bar = capH * 0.21f;
-    Path e;
-    float ex = ab.getRight() + gap;
-    for (int i = 0; i < 3; i++) {
-        float y = capTop + (capH - bar) * (float)i / 2.0f;
-        e.addRectangle(ex, y, eW, bar);
-    }
+    Path a = glyphs("F"), one = glyphs("1"), ve = glyphs("VE");
+    const float gap = a.getBounds().getHeight() * 0.09f;
+    one.applyTransform(AffineTransform::translation(a.getBounds().getRight() + gap - one.getBounds().getX(), 0.0f));
+    ve.applyTransform(AffineTransform::translation(one.getBounds().getRight() + gap - ve.getBounds().getX(), 0.0f));
     Path all = a;
-    all.addPath(e);
-    auto fb = five.getBounds();
-    all.addPath(five, AffineTransform::translation(ex + eW + capH * 0.42f - fb.getX(), 0.0f));
+    all.addPath(one);
+    all.addPath(ve);
     auto b = all.getBounds();
-    float sc = jmin(r.getWidth() / (b.getWidth() * stretch), r.getHeight() / b.getHeight());
-    float w = b.getWidth() * stretch * sc, h = b.getHeight() * sc;
-    all.applyTransform(AffineTransform::translation(-b.getX(), -b.getY()).scaled(stretch * sc, sc)
-                           .translated(r.getCentreX() - w * 0.5f, r.getCentreY() - h * 0.5f));
+    const float shear = -0.12f;
+    float sc = jmin(r.getWidth() / (b.getWidth() + b.getHeight() * 0.12f), r.getHeight() / b.getHeight());
+    float w = b.getWidth() * sc, h = b.getHeight() * sc;
+    auto place = AffineTransform::translation(-b.getX(), -b.getY()).scaled(sc).sheared(shear, 0.0f)
+                     .translated(r.getCentreX() - w * 0.5f + h * 0.06f, r.getCentreY() - h * 0.5f);
+    for (auto *p : {&a, &one, &ve})
+        p->applyTransform(place);
     g.setColour(c);
-    g.fillPath(all);
+    g.fillPath(a);
+    g.fillPath(ve);
+    g.setColour(col::orange);
+    g.fillPath(one);
 }
 
 void drawWaveIcon(juce::Graphics &g, juce::Rectangle<float> r, int shape, float thick)

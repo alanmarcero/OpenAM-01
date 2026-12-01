@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 swtdr34mz (FAKE5)
-"""FAKE5 for the MPC: builds the plugin folder with Akai's MPC Plugin SDK.
+"""F1VE (until 1.6 FAKE5) for the MPC: builds the plugin folder with Akai's MPC Plugin SDK.
 
 The MPC SDK builds a project of C++ files in one src/ folder. This script makes that project from this repository,
 so the MPC plugin always has the same engine as the VST3 (nothing copied by hand, nothing in two places):
 
-  1. mpc/build/FAKE5/      the SDK project: plugin.json, README.md and skins/ (the VST3's panel as the MPC's screen:
+  1. mpc/build/F1VE/      the SDK project: plugin.json, README.md and skins/ (the VST3's panel as the MPC's screen:
                             mpc/skin/) from mpc/plugin/, and in src/ mpc/plugin/src/* and the engine (dsp/)
   2. the SDK's tools/build.py   native build + host simulator, arm32 and arm64, the skins, version.xml, validation
 
     python3 mpc/build.py --sdk /path/to/mpc-plugin-builder-sdk [--target native|arm32|arm64|all] [--toolchain zig|gcc]
 
-The result: mpc/build/FAKE5/build/swtdr34mz - VST - FAKE5/ (copy it into "VST2 Plugins" on a drive of the MPC).
+The result: mpc/build/F1VE/build/swtdr34mz - VST - F1VE/ (copy it into "VST2 Plugins" on a drive of the MPC).
 """
 import argparse
 import os
@@ -22,7 +22,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-NAME = "FAKE5"
+NAME = "F1VE"
 ENGINE = ["dsp/Engine.cpp", "dsp/Engine.h", "dsp/Params.cpp", "dsp/Params.h", "dsp/Presets.cpp", "dsp/Presets.h",
           "dsp/Dsp.h", "dsp/Fx.h"]
 

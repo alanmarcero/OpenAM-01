@@ -213,7 +213,7 @@ private:
     static mpc::PluginInfo makeInfo()
     {
         mpc::PluginInfo i;
-        i.name = "FAKE5";
+        i.name = "F1VE";
         i.vendor = "swtdr34mz";
         i.uniqueId = MPC_FOURCC('F', 'a', 'k', '5');
         i.version = 1000;

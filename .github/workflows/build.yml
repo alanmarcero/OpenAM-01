@@ -1,4 +1,4 @@
-# Builds FAKE5 for Windows (VST3, Standalone) and the Mac (VST3, AU, Standalone; Apple Silicon and Intel) and Linux (VST3, LV2, Standalone) on every
+# Builds F1VE (until 1.6 FAKE5) for Windows (VST3, Standalone) and the Mac (VST3, AU, Standalone; Apple Silicon and Intel) and Linux (VST3, LV2, Standalone) on every
 # push. The zips are under the run's "Artifacts"; a tag v* (or a release published on GitHub) also puts them in its
 # release.
 # Mac runners are scarce (a few at a time for the whole account): the Mac builds only on a release (tag, release,
@@ -67,17 +67,17 @@ jobs:
       - name: host test (the native build)
         run: |
           g++ -std=c++17 -O2 -Impc-sdk/framework mpc/test/mpc_host_test.cpp -ldl -o mpc_host_test
-          ./mpc_host_test "mpc/build/FAKE5/build/native/fake5.so"
+          ./mpc_host_test "mpc/build/F1VE/build/native/f1ve.so"
       - name: package
         run: |
-          cd "mpc/build/FAKE5/build"
-          file "swtdr34mz - VST - FAKE5/VST/"*.so
-          cp "../README.md" "swtdr34mz - VST - FAKE5/README.md"
-          zip -qr "$GITHUB_WORKSPACE/FAKE5-MPC.zip" "swtdr34mz - VST - FAKE5"
+          cd "mpc/build/F1VE/build"
+          file "swtdr34mz - VST - F1VE/VST/"*.so
+          cp "../README.md" "swtdr34mz - VST - F1VE/README.md"
+          zip -qr "$GITHUB_WORKSPACE/F1VE-MPC.zip" "swtdr34mz - VST - F1VE"
       - uses: actions/upload-artifact@v4
         with:
-          name: FAKE5-MPC
-          path: FAKE5-MPC.zip
+          name: F1VE-MPC
+          path: F1VE-MPC.zip
       - name: the Open MPC catalog's tools (pinned)
         run: |
           git init -q openmpc
@@ -87,9 +87,9 @@ jobs:
       - name: catalog zips (per CPU) and the SDK zip
         run: |
           v=$(python3 -c "import json; print(json.load(open('mpc/plugin/plugin.json'))['version'])")
-          python3 openmpc/tools/sdk_release.py "mpc/build/FAKE5/build/swtdr34mz - VST - FAKE5" --version "$v" \
+          python3 openmpc/tools/sdk_release.py "mpc/build/F1VE/build/swtdr34mz - VST - F1VE" --version "$v" \
             --id fake5 --repo swtdr34mz-afk/FAKE5 --license MPL-2.0 -o dist
-          cp FAKE5-MPC.zip "dist/FAKE5-$v-mpc-sdk.zip"
+          cp F1VE-MPC.zip "dist/F1VE-$v-mpc-sdk.zip"
           {
             echo "## Open MPC catalog zips ($v)"
             for z in dist/*-mpc-armv7.zip dist/*-mpc-aarch64.zip; do
@@ -104,7 +104,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: FAKE5-catalog
+          name: F1VE-catalog
           path: dist/*.zip
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'release' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -143,7 +143,7 @@ jobs:
             try { Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip; Expand-Archive pluginval.zip -DestinationPath pluginval; break }
             catch { if ($i -eq 6) { throw }; Start-Sleep -Seconds 10 }
           }
-          $p = Start-Process -FilePath pluginval/pluginval.exe -ArgumentList '--strictness-level','8','--timeout-ms','600000','--output-dir','pluginval-log','--validate','"build/Fake5_artefacts/Release/VST3/FAKE5.vst3"' -Wait -PassThru -NoNewWindow
+          $p = Start-Process -FilePath pluginval/pluginval.exe -ArgumentList '--strictness-level','8','--timeout-ms','600000','--output-dir','pluginval-log','--validate','"build/Fake5_artefacts/Release/VST3/F1VE.vst3"' -Wait -PassThru -NoNewWindow
           Get-ChildItem pluginval-log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName | Select-Object -Last 60 }
           if ($p.ExitCode -ne 0) { throw "pluginval failed ($($p.ExitCode))" }
 
@@ -159,11 +159,11 @@ jobs:
         shell: pwsh
         run: |
           $a = "build/Fake5_artefacts/Release"
-          $o = "FAKE5-Windows"
+          $o = "F1VE-Windows"
           New-Item -ItemType Directory -Force $o | Out-Null
-          Copy-Item -Recurse "$a/VST3/FAKE5.vst3" $o/
+          Copy-Item -Recurse "$a/VST3/F1VE.vst3" $o/
           Copy-Item README.md $o/
-          Compress-Archive -Path $o -DestinationPath FAKE5-Windows.zip
+          Compress-Archive -Path $o -DestinationPath F1VE-Windows.zip
 
       - name: auval (macOS)
         if: runner.os == 'macOS'
@@ -171,7 +171,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R "build/Fake5_artefacts/Release/AU/FAKE5.component" ~/Library/Audio/Plug-Ins/Components/
+          cp -R "build/Fake5_artefacts/Release/AU/F1VE.component" ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
           auval -v aumu Fak5 Swtd
 
@@ -180,12 +180,12 @@ jobs:
         shell: bash
         run: |
           a="build/Fake5_artefacts/Release"
-          o=FAKE5-macOS
+          o=F1VE-macOS
           mkdir -p $o
-          cp -R "$a/VST3/FAKE5.vst3" "$a/AU/FAKE5.component" "$a/Standalone/FAKE5.app" $o/
+          cp -R "$a/VST3/F1VE.vst3" "$a/AU/F1VE.component" "$a/Standalone/F1VE.app" $o/
           for b in $o/*.vst3 $o/*.component $o/*.app; do codesign --force --deep -s - "$b"; done
           cp README.md $o/
-          lipo -info "$o/FAKE5.vst3/Contents/MacOS/FAKE5"
+          lipo -info "$o/F1VE.vst3/Contents/MacOS/F1VE"
           ditto -c -k --sequesterRsrc --keepParent $o $o.zip
           # the installer: VST3, AU and app in their folders, no xattr step (packaging/macos/build_pkg.sh)
           packaging/macos/build_pkg.sh "$o" "$o.pkg"
@@ -210,7 +210,7 @@ jobs:
           curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Linux.zip
           unzip -q pluginval.zip
           for i in 1 2 3; do
-            xvfb-run -a ./pluginval --strictness-level 8 --timeout-ms 600000 --validate "build/Fake5_artefacts/Release/VST3/FAKE5.vst3" && exit 0
+            xvfb-run -a ./pluginval --strictness-level 8 --timeout-ms 600000 --validate "build/Fake5_artefacts/Release/VST3/F1VE.vst3" && exit 0
             echo "::warning::pluginval try $i did not pass"
           done
           exit 1
@@ -220,9 +220,9 @@ jobs:
         shell: bash
         run: |
           a="build/Fake5_artefacts/Release"
-          o=FAKE5-Linux
+          o=F1VE-Linux
           mkdir -p $o
-          cp -R "$a/VST3/FAKE5.vst3" "$a/LV2/FAKE5.lv2" "$a/Standalone/FAKE5" $o/
+          cp -R "$a/VST3/F1VE.vst3" "$a/LV2/F1VE.lv2" "$a/Standalone/F1VE" $o/
           cp README.md $o/
           tar czf $o.tar.gz $o
 
@@ -241,17 +241,17 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: FAKE5-${{ matrix.name }}
+          name: F1VE-${{ matrix.name }}
           path: |
-            FAKE5-*.zip
-            FAKE5-*.tar.gz
-            FAKE5-*.pkg
+            F1VE-*.zip
+            F1VE-*.tar.gz
+            F1VE-*.pkg
 
       - name: release
         if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'release' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            FAKE5-*.zip
-            FAKE5-*.tar.gz
-            FAKE5-*.pkg
+            F1VE-*.zip
+            F1VE-*.tar.gz
+            F1VE-*.pkg

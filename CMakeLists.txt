@@ -44,7 +44,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 juce_add_plugin(Fake5
-    PRODUCT_NAME "FAKE5"
+    PRODUCT_NAME "F1VE"
     COMPANY_NAME "swtdr34mz"
     BUNDLE_ID "com.swtdr34mz.fake5"
     LV2URI "https://github.com/swtdr34mz-afk/FAKE5"

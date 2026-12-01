@@ -429,8 +429,12 @@ namespace swtd::hw
         if (prof != nullptr)
         {
             if (! baseSure) base = prof->programBase;
-            lib = std::make_unique<Library> (juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
-                                                 .getChildFile (product).getChildFile (prof->name + " Library"));
+            /* Documents/<product>/Hardware Library (until FAKE5 1.6 named after the synth: its sounds come along once) */
+            auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (product);
+            auto now = dir.getChildFile ("Hardware Library"), old = dir.getChildFile (prof->name + " Library");
+            if (! now.isDirectory() && old.isDirectory())
+                old.copyDirectoryTo (now);
+            lib = std::make_unique<Library> (now);
         }
     }
 

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (FAKE5) */
-/* The editor: the Take 5 desktop module's front panel, drawn at 1840 x 690 and scaled to the window (drag the corner),
+/* The editor: FAKE5's front panel, drawn at 1840 x 690 and scaled to the window (drag the corner),
  * with the keyboard version's TRANSPOSE and LOW SPLIT, and FAKE5's own VOICES (5 or 10) and HOST SYNC. No keys: played
  * from MIDI (the standalone app: a MIDI keyboard).
  *
@@ -26,6 +26,7 @@ public:
     Fake5Processor &proc;
     szoom::Sharp sharp;                      /* (the section zoom: the shown section drawn sharp) */
     std::vector<szoom::Section> zoomSections();
+    static inline bool firstOrder = false;   /* (the MPC skin's renderer: the bands as written, it cuts its pages from them) */
 
     /* what the display shows */
     enum Page { P_HOME, P_PROGRAM, P_GLOBAL, P_MOD, P_LFODEST, P_SEQ };
@@ -72,6 +73,12 @@ private:
     void timerCallback() override;
     void build();
     void paintBackground(juce::Graphics &, float sc);
+    void paintBackgroundRaw(juce::Graphics &, float sc);
+    /* FAKE5's own arrangement: the synthesis plates on top, the controls' row under them (the layout is written in the
+       order of the first panel; these move each band to its place) */
+    static constexpr float BAND_S = 288.0f, BAND_E = 548.0f;
+    static float bandY(float y) { return y < BAND_S ? y + (BAND_E - BAND_S) : (y < BAND_E ? y - BAND_S : y); }
+    static float bandShift(float y) { return bandY(y) - y; }
 
     f5ui::Look look;
     std::vector<std::unique_ptr<juce::Component>> parts;

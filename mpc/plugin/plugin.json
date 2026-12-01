@@ -1,5 +1,5 @@
 {
-  "name": "FAKE5",
+  "name": "F1VE",
   "manufacturer": "swtdr34mz",
   "version": "1.1.0",
   "format": "vst2",
@@ -10,7 +10,7 @@
   "category": "Synth",
   "file32": "VST/fake5-arm32.so",
   "file64": "VST/fake5-arm64.so",
-  "description": "FAKE5: a 5- or 10-voice poly in the spirit of the Sequential Take 5. Two oscillators with continuous shape, sub, noise, sync and FM 2>1, a classic 4-pole low-pass with drive, two DADSR envelopes with env routing, two LFOs, sixteen mod slots, vintage, overdrive, twelve effects and a plate reverb, arp and 64-step sequencer. The same engine as the FAKE5 VST3. Unofficial and independent – not affiliated with Sequential.",
+  "description": "F1VE: a 5- or 10-voice poly in the spirit of the Sequential Take 5. Two oscillators with continuous shape, sub, noise, sync and FM 2>1, a classic 4-pole low-pass with drive, two DADSR envelopes with env routing, two LFOs, sixteen mod slots, vintage, overdrive, twelve effects and a plate reverb, arp and 64-step sequencer. The same engine as the F1VE VST3. Unofficial and independent – not affiliated with Sequential.",
   "author": "swtdr34mz",
   "url": "https://github.com/swtdr34mz-afk/FAKE5",
   "license": "MPL-2.0"

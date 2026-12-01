@@ -1,6 +1,6 @@
-# FAKE5
+# F1VE
 
-A 5-voice (or 10-voice) polysynth in the manner of the Sequential **Take 5**, as a **VST3** for Windows and the Mac,
+A 5-voice (or 10-voice) polysynth in the spirit of the Sequential **Take 5**, as a **VST3** for Windows and the Mac,
 an **AU** for the Mac, a **standalone app** and a plugin for **Akai MPC** hardware. By **swtdr34mz**. Its sound is its
 own: two oscillators with the Take 5's continuous SHAPE (sine → saw → square → narrow pulse), **linear FM 2>1**, a
 4-pole ladder low-pass with DRIVE, OVERDRIVE, VINTAGE, an effect and a **plate reverb**, built on the band-limited
@@ -8,35 +8,38 @@ oscillators of [PROPHET 67](https://github.com/swtdr34mz-afk/PROPHET-67-VST) and
 
 Unofficial: not made, endorsed or supported by Sequential.
 
-![FAKE5](docs/screenshot.png)
+Until version 1.6 it was called **FAKE5**. Old projects load as before, and your programs and hardware library move
+to `Documents/F1VE` by themselves.
+
+![F1VE](docs/screenshot.png)
 
 ## Download
 
 [Actions](https://github.com/swtdr34mz-afk/FAKE5/actions) → the newest green run → **Artifacts** at the bottom:
-`FAKE5-Windows`, `FAKE5-macOS` or `FAKE5-MPC` (a GitHub sign-in is needed for artifacts).
+`F1VE-Windows`, `F1VE-macOS` or `FAKE5-MPC` (a GitHub sign-in is needed for artifacts).
 
 ## Installieren (kurz auf Deutsch)
 
 **Windows (Cubase):**
 1. Zip entpacken.
-2. Den Ordner `FAKE5.vst3` nach `C:\Program Files\Common Files\VST3\` kopieren.
-3. Cubase starten (oder *Studio → VST-PlugIn-Manager → Aktualisieren*). FAKE5 steht unter den Instrumenten,
+2. Den Ordner `F1VE.vst3` nach `C:\Program Files\Common Files\VST3\` kopieren.
+3. Cubase starten (oder *Studio → VST-PlugIn-Manager → Aktualisieren*). F1VE steht unter den Instrumenten,
    Hersteller swtdr34mz.
-4. `FAKE5.exe` ist die Standalone-App. Audio- und MIDI-Gerät stellt man unter *Options* ein.
+4. `F1VE.exe` ist die Standalone-App. Audio- und MIDI-Gerät stellt man unter *Options* ein.
 
 Windows SmartScreen kann beim ersten Start der App warnen (sie ist nicht signiert): *Weitere Informationen →
 Trotzdem ausführen*.
 
-**Mac (Ableton, Logic, ...):** Am besten die `.tar.gz` nehmen (Doppelklick entpackt sie). `FAKE5.vst3` nach
-`~/Library/Audio/Plug-Ins/VST3/`, `FAKE5.component` nach `~/Library/Audio/Plug-Ins/Components/`. Dann einmal im Terminal:
+**Mac (Ableton, Logic, ...):** Am besten die `.tar.gz` nehmen (Doppelklick entpackt sie). `F1VE.vst3` nach
+`~/Library/Audio/Plug-Ins/VST3/`, `F1VE.component` nach `~/Library/Audio/Plug-Ins/Components/`. Dann einmal im Terminal:
 ```
-xattr -cr ~/Library/Audio/Plug-Ins/VST3/FAKE5.vst3 ~/Library/Audio/Plug-Ins/Components/FAKE5.component
+xattr -cr ~/Library/Audio/Plug-Ins/VST3/F1VE.vst3 ~/Library/Audio/Plug-Ins/Components/F1VE.component
 ```
 Die Plugins laufen auf Apple Silicon und Intel-Macs (eine Datei für beide).
 
 **MPC:** siehe [mpc/plugin/README.md](mpc/plugin/README.md).
 
-**Linux (Bitwig, Reaper, Ardour, ...):** Die `.tar.gz` entpacken. `FAKE5.vst3` nach `~/.vst3/` kopieren, `FAKE5.lv2` nach `~/.lv2/`. Die App `FAKE5` startet auch ohne DAW. 64 Bit, gebaut auf Ubuntu 22.04.
+**Linux (Bitwig, Reaper, Ardour, ...):** Die `.tar.gz` entpacken. `F1VE.vst3` nach `~/.vst3/` kopieren, `F1VE.lv2` nach `~/.lv2/`. Die App `F1VE` startet auch ohne DAW. 64 Bit, gebaut auf Ubuntu 22.04.
 
 ## What it has
 
@@ -58,18 +61,18 @@ Die Plugins laufen auf Apple Silicon und Intel-Macs (eine Datei für beide).
 - **Arpeggiator** (modes, octaves, repeats, relatch) and a **64-step sequencer** (up to 10 notes a step, rests, ties,
   transpose while playing).
 - **HOST SYNC**: clock, synced LFOs and delays follow the DAW.
-- 64 factory programs of its own plus the Basic Program; WRITE keeps your own (Documents/FAKE5/Programs).
-- **LOAD SYX**: a Take 5's own sounds from a .syx file (its factory sets, your programs) become your programs. FAKE5
+- 64 factory programs of its own plus the Basic Program; WRITE keeps your own (Documents/F1VE/Programs).
+- **LOAD SYX**: a Take 5's own sounds from a .syx file (its factory sets, your programs) become your programs. F1VE
   ships none of Sequential's sounds; it reads the files you have.
 - **SAVE SYX** (program list or GLOBAL page): the sound as it is now as a Take 5 edit buffer dump (.syx). Send it to the
   Take 5 (SysEx Librarian, MIDI-OX, a DAW): the Take 5 plays it, and WRITE there keeps it. Nothing on the Take 5 is
-  overwritten by sending it. FAKE5's own extras (chord memory, the envelopes' delay, more than five notes on a step)
+  overwritten by sending it. F1VE's own extras (chord memory, the envelopes' delay, more than five notes on a step)
   have no place on the Take 5 and are left out.
 - **QUALITY** (GLOBAL page): HIGH runs the oscillators and filter at 4x the sample rate, ECO at 2x (less CPU).
 
 ## The panel
 
-The panel is the Take 5 desktop module's (no keys: play it from a MIDI keyboard or the DAW). **program** and
+The panel is F1VE's own: the synthesis plates on top, the controls under them (no keys: play it from a MIDI keyboard or the DAW). **program** and
 **global** open the menus on the display, **select** picks a line, **value** sets it. **load syx** (under write)
 reads a Take 5 SysEx file. In MOD: press **SRC ASSIGN**
 and turn **select** for the source, then **DEST ASSIGN** and touch the knob you want to modulate.
@@ -83,21 +86,21 @@ automation, ...); it never changes the value.
 
 ## Hardware link (your real Take 5)
 
-**TAKE 5** (bottom, left of **?**) opens the hardware link. FAKE5 opens the Take 5's MIDI ports itself (a VST3 host
+**HW LINK** (bottom, left of **?**) opens the hardware link. F1VE opens the Take 5's MIDI ports itself (a VST3 host
 passes no SysEx to a plugin):
 
 - **CONNECT** to the Take 5's MIDI IN and OUT (USB or DIN), **FIND** asks it who it is. On the Take 5: globals,
   MIDI SysEx **On** and its cable (USB or MIDI) as connected; for FOLLOW, MIDI Param Receive **NRPN**.
-- **GET THE SOUND PLAYING**, a program, a **BANK** or **ALL**: into the library (`Documents/FAKE5/Take 5 Library`,
+- **GET THE SOUND PLAYING**, a program, a **BANK** or **ALL**: into the library (`Documents/F1VE/Hardware Library`,
   one `.syx` per sound, exactly as the Take 5 sent it). A dump the Take 5 sends by itself lands there too.
 - In the library: **LOAD INTO THE PLUGIN** (or a double-click), **PLAY ON SYNTH** (its edit buffer: nothing stored
   there), **WRITE INTO THE SYNTH** (a program place, after asking), **RENAME**, **DELETE**, **IMPORT .SYX**.
-- **SEND THIS SOUND**: FAKE5's sound to the Take 5. What a Take 5 sound holds that FAKE5 does not know stays as it
+- **SEND THIS SOUND**: F1VE's sound to the Take 5. What a Take 5 sound holds that F1VE does not know stays as it
   came from the Take 5.
-- **FOLLOW**: turn a knob in FAKE5 and the Take 5 turns with it (NRPN, only what changed; another preset: the whole
+- **FOLLOW**: turn a knob in F1VE and the Take 5 turns with it (NRPN, only what changed; another preset: the whole
   sound at once).
-- Windows lets only one program use a MIDI port: if the DAW holds it, FAKE5 says so (switch it off in the DAW's MIDI
-  settings, or give the DAW the DIN port and FAKE5 the USB port).
+- Windows lets only one program use a MIDI port: if the DAW holds it, F1VE says so (switch it off in the DAW's MIDI
+  settings, or give the DAW the DIN port and F1VE the USB port).
 
 The link is a building block for all swtdr34mz plugins (`swtd-hw/`); what a synth is (its SysEx, its NRPN numbers)
 is a description in `swtd-hw/synths/`, shared with 0MN1.

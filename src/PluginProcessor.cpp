@@ -235,7 +235,12 @@ void Fake5Processor::setCompare(bool on)
 
 juce::File Fake5Processor::programFolder()
 {
-    return pdlg::docsOrAppData().getChildFile("FAKE5").getChildFile("Programs");
+    /* until 1.6 the plugin was called FAKE5: its folder (programs, hardware library) comes along once */
+    auto base = pdlg::docsOrAppData();
+    auto now = base.getChildFile("F1VE"), old = base.getChildFile("FAKE5");
+    if (!now.isDirectory() && old.isDirectory())
+        old.copyDirectoryTo(now);
+    return now.getChildFile("Programs");
 }
 
 void Fake5Processor::programToXml(const Program &p, juce::XmlElement &x)

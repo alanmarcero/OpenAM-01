@@ -1,6 +1,6 @@
-# FAKE5 for the MPC
+# F1VE for the MPC
 
-The FAKE5 synth as a plugin for Akai MPC standalone hardware: the same engine as the FAKE5 VST3, built with Akai's
+The F1VE synth as a plugin for Akai MPC standalone hardware: the same engine as the F1VE VST3, built with Akai's
 MPC Plugin SDK. A poly in the spirit of the Sequential Take 5: two oscillators per voice with the Take 5's continuous
 SHAPE (sine, sawtooth, square, narrowing pulse), sub, white or pink noise, SYNC 2>1 and FM 2>1, a Prophet-5-style
 4-pole low-pass with DRIVE, two DADSR envelopes with ENV ROUTING, two LFOs (global and per voice), sixteen modulation
@@ -13,10 +13,10 @@ Unofficial: not made, endorsed or supported by Sequential.
 
 1. MPC OS **3.10.1 oder neuer**. Auf der MPC: **Preferences → Enhancements (Beta) → Enable Enhancements** und
    **External Plugin Support** einschalten.
-2. Den Ordner **`swtdr34mz - VST - FAKE5`** (aus dem Download `FAKE5-MPC.zip`) auf einen USB-Stick, eine SD-Karte
+2. Den Ordner **`swtdr34mz - VST - F1VE`** (aus dem Download `F1VE-MPC.zip`) auf einen USB-Stick, eine SD-Karte
    oder das interne Laufwerk der MPC kopieren, in einen Ordner namens **`VST2 Plugins`** ganz oben auf dem Laufwerk:
-   `VST2 Plugins/swtdr34mz - VST - FAKE5/`.
-3. Die MPC neu starten. FAKE5 steht dann im Plugin-Browser unter **External Plugins** (als Plugin-Programm laden).
+   `VST2 Plugins/swtdr34mz - VST - F1VE/`.
+3. Die MPC neu starten. F1VE steht dann im Plugin-Browser unter **External Plugins** (als Plugin-Programm laden).
 
 Die MPC XL, Live III (64 Bit) und die 32-Bit-Geräte (X, X SE, Live, Live II, One, One+, Key 61, Key 37) nehmen
 denselben Ordner; jedes Gerät lädt seine eigene Datei darin.
