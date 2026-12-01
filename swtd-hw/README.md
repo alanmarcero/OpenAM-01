@@ -25,7 +25,7 @@ every swtdr34mz synth plugin whose original speaks SysEx (the Sequential and Rol
     hw.hooks.load    = [&] (const Dump& d) { ... d.raw -> the plugin's sound ... };
     hw.hooks.current = [&] (const Dump* base, Bytes& raw) { ... the plugin's sound -> raw, over base->raw ... };
     hw.hooks.extras  = [&] (auto& v) { v = {{nrpn, value}, ...}; };  // FOLLOW: what no dump byte holds
-    hwButton = hw.makeButton ("TAKE 5");                              // in the editor
+    hwButton = hw.makeButton ("HW LINK");                              // in the editor
 
 Only the hooks know the plugin; the rest comes from the description.
 

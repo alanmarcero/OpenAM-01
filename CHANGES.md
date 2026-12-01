@@ -4,6 +4,10 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml), the
 downloads are built into it, and the website and the Discord post follow.
 
+## 1.6.3
+<!-- no-announce -->
+- Some presets have new names (same sounds): Profi Brass, Sommer Keys, Fett-ish Lead. The hardware link button is now called HW LINK.
+
 ## 1.6.2
 - Larger print on the panel: all the legends are easier to read, also on a 1080p screen.
 

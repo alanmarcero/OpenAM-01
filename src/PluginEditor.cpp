@@ -1812,7 +1812,7 @@ Fake5Editor::Fake5Editor(Fake5Processor &p) : AudioProcessorEditor(&p), proc(p),
     setSize((int)std::lround(W * s), (int)std::lround(H * s));
     addAndMakeVisible(help);
     help.place(0.835f, 0.962f, 0.016f);
-    hwButton = proc.hw.makeButton("TAKE 5");
+    hwButton = proc.hw.makeButton("HW LINK");
     addAndMakeVisible(*hwButton);
     placeHw();
     tips.setFinder([this](juce::Component &c, juce::Point<int> pt) -> swtd::Found {

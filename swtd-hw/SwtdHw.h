@@ -15,7 +15,7 @@
 //   session.setProfile (Profile::fromJson (json, err));          // once
 //   session.hooks.load = [&] (const Dump& d) { ... };            // a sound into the plugin
 //   session.hooks.current = [&] (std::vector<uint8_t>& raw) {...} // the plugin's sound as the synth's bytes
-//   editor: addAndMakeVisible (session.makeButton ("TAKE 5"));     // its panel: ports, GET, the library, FOLLOW
+//   editor: addAndMakeVisible (session.makeButton ("HW LINK"));     // its panel: ports, GET, the library, FOLLOW
 
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_gui_basics/juce_gui_basics.h>

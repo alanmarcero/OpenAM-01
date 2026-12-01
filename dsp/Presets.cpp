@@ -84,7 +84,7 @@ std::vector<Def> defs()
                         {P_E1_AMT, 38}, {P_E1_VEL, 1}, {P_E2_ATT, 8}, {P_E2_DEC, 80}, {P_E2_SUS, 110}, {P_E2_REL, 76},
                         {P_FX_ON, 1}, {P_FX_TYPE, FX_CHORUS}, {P_FX_TIME, 12}, {P_FX_MIX, 110}, {P_FX_MISC, 90},
                         {P_REV_ON, 1}, {P_REV_MIX, 3}, {P_REV_DECAY, 43}, {P_REV_DAMP, 70}, {P_VINTAGE, 46}, {P_SPREAD, 70}});
-    add("Prophet Brass", {{P_O1_SHAPE, SAW}, {P_O2_SHAPE, SAW}, {P_O2_PITCH, 7}, {P_CUTOFF, 380}, {P_RESO, 10}, {P_DRIVE, 96},
+    add("Profi Brass", {{P_O1_SHAPE, SAW}, {P_O2_SHAPE, SAW}, {P_O2_PITCH, 7}, {P_CUTOFF, 380}, {P_RESO, 10}, {P_DRIVE, 96},
                           {P_KEYAMT, 70}, {P_E1_ATT, 54}, {P_E1_DEC, 74}, {P_E1_SUS, 66}, {P_E1_REL, 66}, {P_E1_AMT, 74},
                           {P_E1_VEL, 1}, {P_E2_ATT, 30}, {P_E2_DEC, 76}, {P_E2_SUS, 116}, {P_E2_REL, 66}, {P_VINTAGE, 58},
                           {P_REV_ON, 1}, {P_REV_MIX, 3}, {P_REV_DECAY, 39}, {P_SPREAD, 50}},
@@ -114,7 +114,7 @@ std::vector<Def> defs()
                         {P_E2_DEC, 64}, {P_E2_SUS, 40}, {P_E2_REL, 40}, {P_E2_VEL, 1}, {P_FX_ON, 1},
                         {P_FX_TYPE, FX_PHASER}, {P_FX_TIME, 40}, {P_FX_MIX, 50}, {P_FX_MISC, 70}, {P_VINTAGE, 30}},
         {WHEEL_VIB, {MS_PRESSURE, 40, MD_RESO}});
-    add("Juno Keys", {{P_O1_SHAPE, PUL}, {P_O2_LEVEL, 0}, {P_SUB, 70}, {P_CUTOFF, 600}, {P_RESO, 30}, {P_DRIVE, 60},
+    add("Sommer Keys", {{P_O1_SHAPE, PUL}, {P_O2_LEVEL, 0}, {P_SUB, 70}, {P_CUTOFF, 600}, {P_RESO, 30}, {P_DRIVE, 60},
                       {P_KEYAMT, 60}, {P_E1_DEC, 68}, {P_E1_SUS, 30}, {P_E1_REL, 60}, {P_E1_AMT, 40}, {P_E1_VEL, 1},
                       {P_E2_DEC, 78}, {P_E2_SUS, 90}, {P_E2_REL, 64}, {P_LFO1 + LFO_FREQ, 50}, {P_LFO1 + LFO_AMT, 18},
                       {P_LFO1 + LFO_DEST, MD_OSC1_SHAPE}, {P_FX_ON, 1}, {P_FX_TYPE, FX_CHORUS}, {P_FX_TIME, 30},
@@ -196,7 +196,7 @@ std::vector<Def> defs()
                        {P_CUTOFF, 260}, {P_RESO, 40}, {P_DRIVE, 110}, {P_KEYAMT, 60}, {P_E1_DEC, 58}, {P_E1_SUS, 0},
                        {P_E1_REL, 40}, {P_E1_AMT, 76}, {P_E1_VEL, 1}, {P_E2_DEC, 72}, {P_E2_SUS, 30}, {P_E2_REL, 40},
                        {P_E2_VEL, 1}, {P_VINTAGE, 36}});
-    add("Moog-ish Lead", {{P_O1_SHAPE, SAW}, {P_O2_SHAPE, SAW}, {P_O2_PITCH, -6}, {P_O2_OCT, -1}, {P_CUTOFF, 520}, {P_RESO, 30},
+    add("Fett-ish Lead", {{P_O1_SHAPE, SAW}, {P_O2_SHAPE, SAW}, {P_O2_PITCH, -6}, {P_O2_OCT, -1}, {P_CUTOFF, 520}, {P_RESO, 30},
                           {P_DRIVE, 127}, {P_KEYAMT, 70}, {P_E1_ATT, 10}, {P_E1_DEC, 74}, {P_E1_SUS, 50}, {P_E1_AMT, 50},
                           {P_E2_SUS, 120}, {P_E2_REL, 50}, {P_UNISON, 1}, {P_UNI_VOICES, 3}, {P_UNI_DETUNE, 2},
                           {P_GLIDE, 1}, {P_GLIDE_RATE, 34}, {P_OVERDRIVE, 30}, {P_FX_ON, 1}, {P_FX_TYPE, FX_BBD},

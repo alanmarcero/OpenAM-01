@@ -1,7 +1,7 @@
 # FAKE5 for the MPC
 
 The FAKE5 synth as a plugin for Akai MPC standalone hardware: the same engine as the FAKE5 VST3, built with Akai's
-MPC Plugin SDK. A poly in the manner of the Sequential Take 5: two oscillators per voice with the Take 5's continuous
+MPC Plugin SDK. A poly in the spirit of the Sequential Take 5: two oscillators per voice with the Take 5's continuous
 SHAPE (sine, sawtooth, square, narrowing pulse), sub, white or pink noise, SYNC 2>1 and FM 2>1, a Prophet-5-style
 4-pole low-pass with DRIVE, two DADSR envelopes with ENV ROUTING, two LFOs (global and per voice), sixteen modulation
 slots, VINTAGE, OVERDRIVE, twelve effects and the plate REVERB, glide, unison with chord memory, the arpeggiator,
