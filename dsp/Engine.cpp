@@ -726,9 +726,9 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
             float f = v.fade;
             vca *= f * f * (3.0f - 2.0f * f);
         }
-        /* noise: white, or VARIATION's darker colour */
+        /* noise: ORIGINAL darker, VARIATION white (Sound On Sound: "much bluer") */
         float nz = rndF(v.seed) * 1.6f;
-        if (variation) {
+        if (!variation) {
             v.pinkA = 0.99765f * v.pinkA + nz * 0.0990460f;
             v.pinkB = 0.96300f * v.pinkB + nz * 0.2965164f;
             nz = (v.pinkA + v.pinkB + nz * 0.1848f) * 0.9f;

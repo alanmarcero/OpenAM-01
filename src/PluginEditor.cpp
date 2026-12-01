@@ -725,7 +725,7 @@ void Panel::build()
     fader(P_MOD_DEPTH, 389.0f, "LFO");
     frame(212, 420, 372, 640, "PORTAMENTO");
     pot(proc.param(P_PORTA_TIME), P_PORTA_TIME, 252.0f, 518.0f, 58.0f, "TIME");
-    slide(P_PORTA_MODE, 314.0f, 466.0f, 590.0f, {"ON", "AUTO", "OFF"});
+    slide(P_PORTA_MODE, 314.0f, 466.0f, 590.0f, {"AUTO", "ON", "OFF"});
     frame(382, 420, 436, 640, "OCT");
     slide(P_OCTAVE, 400.0f, 466.0f, 590.0f, {"H", "M", "L"});
 
@@ -758,7 +758,7 @@ void Panel::build()
     fader(P_ENV_D, 1598.0f, "D");
     fader(P_ENV_S, 1644.0f, "S");
     fader(P_ENV_R, 1690.0f, "R");
-    slide(P_ENV_TRIG, 1730.0f, 150.0f, 270.0f, {"GATE+TRIG", "LFO", "GATE"});
+    slide(P_ENV_TRIG, 1730.0f, 150.0f, 270.0f, {"GATE+TRIG", "GATE", "LFO"});
 
     /* ---- the bottom row ---- */
     lcd = add<Lcd>(*this);

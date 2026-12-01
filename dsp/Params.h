@@ -9,13 +9,14 @@
 namespace am
 {
 /* ------------------------------------------------------------------ choices --- */
-/* the switches as the backup file stores them */
+/* the switches' values in the backup file and the SH-01A's CCs.
+ * The panel order differs: PORTAMENTO reads AUTO OFF ON */
 enum LfoWave { LW_SAW, LW_REVSAW, LW_TRI, LW_SQUARE, LW_RANDOM, LW_NOISE, NLFOWAVE };
 enum PwmSource { PS_ENV, PS_MAN, PS_LFO, NPWMSOURCE };
 enum SubType { ST_2OCT_PULSE, ST_2OCT, ST_1OCT, NSUBTYPE };
 enum VcaMode { VM_GATE, VM_ENV, NVCAMODE };
-enum EnvTrig { ET_GATE, ET_LFO, ET_GATE_TRIG, NENVTRIG };
-enum PortaMode { PM_OFF, PM_AUTO, PM_ON, NPORTAMODE };
+enum EnvTrig { ET_LFO, ET_GATE, ET_GATE_TRIG, NENVTRIG };
+enum PortaMode { PM_OFF, PM_ON, PM_AUTO, NPORTAMODE };
 enum Assign { AS_MONO, AS_UNISON, AS_POLY, AS_CHORD, NASSIGN };
 constexpr int NRANGE = 6;                            /* RANGE: 64' to 2' */
 extern const int RANGE_OCTAVES[NRANGE];              /* each footage's octave against 8' */
