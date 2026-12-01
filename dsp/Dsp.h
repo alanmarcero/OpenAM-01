@@ -1,16 +1,14 @@
 /* SPDX-License-Identifier: MPL-2.0
- * Copyright (C) 2026 swtdr34mz (FAKE5) */
-/* FAKE5's building blocks, from PROPHET 67's and REEVES' engine (the same band-limited corners, ladder and half-bands):
- * band-limited oscillators (a windowed sinc's step over 16 samples, each corner placed to 1/1024 of a sample, -80 dB
- * of aliasing) with the Take 5's continuous SHAPE (sine, sawtooth, square, narrowing pulse), the low-pass as four
- * one-poles in a loop solved without a delay with saturating stages, a polyphase half-band for the 2x and 4x, and
- * small helpers. */
+ * Copyright (C) 2026 swtdr34mz (FAKE5), AM-01 changes Alan Marcero */
+/* AM-01's building blocks, FAKE5's (from PROPHET 67's and REEVES' engine): the band-limited step (a windowed sinc's
+ * step over 16 samples, each corner placed to 1/1024 of a sample, -80 dB of aliasing), the OTA's saturating curve
+ * for the filter's stages, a polyphase half-band for the 2x and 4x, and small helpers. */
 #pragma once
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 
-namespace f5
+namespace am
 {
 constexpr float PI = 3.14159265358979f;
 
@@ -128,93 +126,6 @@ struct BlRing {
 };
 
 
-/* ----------------------------------------------------------- the waveforms --- */
-/* The Take 5's SHAPE, one knob from the sine through the sawtooth to the pulse (0..1):
- *   0 .. 1/3     the sine into the sawtooth (the Take 5's programs keep the sawtooth at a third: 84 of 254)
- *   1/3 .. 2/3   the sawtooth into the square (at two thirds: 169 of 254)
- *   2/3 .. 1     the pulse narrowing from the square to a needle (at the end it all but vanishes, as the manual says)
- * As pieces: the value at a phase, and its corners (a jump in value) */
-struct Wave {
-    float wSin = 0, wSaw = 1, wPul = 0, pw = 0.5f, dc = 0;
-    void set(float s)
-    {
-        s = clampf(s, 0.0f, 1.0f);
-        wSin = wSaw = wPul = 0.0f;
-        pw = 0.5f;
-        if (s < 1.0f / 3.0f) {
-            float t = s * 3.0f;
-            wSin = 1.0f - t;
-            wSaw = t;
-        } else if (s < 2.0f / 3.0f) {
-            float t = (s - 1.0f / 3.0f) * 3.0f;
-            wSaw = 1.0f - t;
-            wPul = t * 0.9f;                         /* (a square as loud as the saw beside it) */
-        } else {
-            float t = (s - 2.0f / 3.0f) * 3.0f;
-            wPul = 0.9f;
-            pw = 0.5f - 0.495f * t * (0.6f + 0.4f * t);
-        }
-        dc = 2.0f * pw - 1.0f;
-    }
-    inline float at(float ph) const              /* the value at a phase */
-    {
-        float y = 0.0f;
-        if (wSin > 0.0f)
-            y += wSin * sinTurn(ph);
-        if (wSaw > 0.0f)
-            y += wSaw * (2.0f * ph - 1.0f);
-        if (wPul > 0.0f)
-            y += wPul * ((ph < pw ? 1.0f : -1.0f) - dc);
-        return y;
-    }
-};
-
-/* An oscillator: its phase, its ring. tick() steps it a sample, a correction for every corner it passed */
-struct Osc {
-    float ph = 0.0f;
-    BlRing r;
-    void clear()
-    {
-        ph = 0.0f;
-        r.clear();
-    }
-    inline void corners(const float *tab, const Wave &w, float a, float b, float inc, float ago)
-    {
-        if (w.wPul > 0.0f && a < w.pw && b >= w.pw) {
-            float d = minf((b - w.pw) / inc + ago, 0.999f);
-            r.add(tab, -2.0f * w.wPul, d, 0);
-        }
-    }
-    /* reset >= 0: hard sync, that many samples ago. wrapped (and wd, how long ago): the phase came round */
-    inline float tick(const float *tab, const Wave &w, float inc, float reset, int &wrapped, float &wd)
-    {
-        float old = ph, p = old + inc;
-        wrapped = 0;
-        if (reset >= 0.0f) {                      /* synced: from where it got to straight back to the start */
-            float pr = old + inc * (1.0f - reset);
-            if (pr >= 1.0f)
-                pr -= 1.0f;
-            else
-                corners(tab, w, old, pr, inc, reset);
-            r.add(tab, w.at(0.0f) - w.at(pr), minf(reset, 0.999f), 0);
-            p = inc * reset;
-            wrapped = 1;
-            wd = reset;
-        } else if (p >= 1.0f) {
-            p -= 1.0f;
-            wrapped = 1;
-            wd = minf(p / inc, 0.999f);
-            corners(tab, w, old, 1.0f, inc, wd);
-            r.add(tab, w.at(0.0f) - w.at(0.999999f), wd, 0);
-            corners(tab, w, -1.0f, p, inc, 0.0f);
-        } else {
-            corners(tab, w, old, p, inc, 0.0f);
-        }
-        ph = p;
-        return r.out(w.at(p));
-    }
-};
-
 /* ----------------------------------------------------------- the half-band --- */
 /* a polyphase IIR half-band (two paths of four first-order allpasses; de Soras' elliptic design: -91 dB from 24.7 kHz
  * at 88.2, flat to 19.4 kHz) */
@@ -256,4 +167,4 @@ struct HalfBand {
         dp = flushDn(dp);
     }
 };
-} // namespace f5
+} // namespace am

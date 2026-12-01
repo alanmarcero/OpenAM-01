@@ -36,7 +36,7 @@ component() {
     name="$(basename "$bundle")"
     base="${name%.*}"
     [ -n "$product" ] || product="$base"
-    pid="com.swtdr34mz.$(echo "$base" | tr -cd 'A-Za-z0-9' | tr 'A-Z' 'a-z').pkg.$id"
+    pid="com.alanmarcero.$(echo "$base" | tr -cd 'A-Za-z0-9' | tr 'A-Z' 'a-z').pkg.$id"
 
     mkdir -p "$work/root-$id" "$work/scripts-$id"
     ditto "$bundle" "$work/root-$id/$name"
@@ -98,7 +98,7 @@ cat > "$work/resources/welcome.html" <<EOF
 <html><head><meta charset="utf-8"></head>
 <body style="font-family: -apple-system, Helvetica, sans-serif; font-size: 13px;">
 <h2>$product $version</h2>
-<p>This installs $product by swtdr34mz. Under <b>Customize</b> you can choose which parts to install.</p>
+<p>This installs $product by Alan Marcero (built on FAKE5 by swtdr34mz). Under <b>Customize</b> you can choose which parts to install.</p>
 <p>No Terminal step is needed: macOS loads what this installer puts in place as it is.</p>
 <p>An older version is replaced. Your own patches and settings are kept.</p>
 </body></html>
@@ -108,7 +108,7 @@ cat > "$work/resources/conclusion.html" <<EOF
 <html><head><meta charset="utf-8"></head>
 <body style="font-family: -apple-system, Helvetica, sans-serif; font-size: 13px;">
 <h2>$product is installed</h2>
-<p>$next Questions, bugs or ideas: join the Discord, the link is on swtdr34mz-afk.github.io.</p>
+<p>$next</p>
 </body></html>
 EOF
 license=""
@@ -121,7 +121,7 @@ cat > "$work/distribution.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
     <title>$product $version</title>
-    <organization>com.swtdr34mz</organization>
+    <organization>com.alanmarcero</organization>
     <welcome file="welcome.html" mime-type="text/html"/>
 $license
     <conclusion file="conclusion.html" mime-type="text/html"/>

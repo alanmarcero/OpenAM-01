@@ -1,17 +1,16 @@
 /* SPDX-License-Identifier: MPL-2.0
- * Copyright (C) 2026 swtdr34mz (FAKE5) */
+ * Copyright (C) 2026 swtdr34mz (FAKE5), AM-01 changes Alan Marcero */
 #include "Look.h"
 #include "BinaryData.h"
 #include <map>
 
-namespace f5ui
+namespace amui
 {
-/* the fonts and the tag: plain pointers, made when first drawn and freed when the last editor closes. Never function
+/* the fonts: plain pointers, made when first drawn and freed when the last editor closes. Never function
  * statics: those are freed while the host unloads the DLL, under Windows' loader lock (PROPHET 67's lesson) */
 struct Store
 {
     juce::Typeface::Ptr t[4];
-    juce::Image tag;
     std::map<int, juce::Image> coat[2];  /* the powder coat's tile, per pixel density: the panel's, the plates' */
 };
 static Store *store = nullptr;
@@ -24,13 +23,12 @@ static Store &get()
         store->t[1] = juce::Typeface::createSystemTypefaceFor(BinaryData::FiraSansBold_ttf, BinaryData::FiraSansBold_ttfSize);
         store->t[2] = juce::Typeface::createSystemTypefaceFor(BinaryData::FiraSansExtraBold_ttf, BinaryData::FiraSansExtraBold_ttfSize);
         store->t[3] = juce::Typeface::createSystemTypefaceFor(BinaryData::AnonymousProBold_ttf, BinaryData::AnonymousProBold_ttfSize);
-        store->tag = juce::ImageFileFormat::loadFrom(BinaryData::swtdr34mztag_png, BinaryData::swtdr34mztag_pngSize);
     }
     return *store;
 }
 UiResources::~UiResources()
 {
-    /* (the last editor closed: the fonts, the coat and the tag let go here, on the message thread, never when the
+    /* (the last editor closed: the fonts and the coat let go here, on the message thread, never when the
      * host unloads the plugin: on Windows that runs under the loader's lock) */
     delete store;
     store = nullptr;
@@ -213,7 +211,7 @@ void drawKnobPointer(juce::Graphics &g, juce::Rectangle<float> r, float pos, Kno
 }
 
 /* ---------------------------------------------------------------------------- the button --- */
-/* a Take 5 key: soft-touch rubber in a hole in the panel; lit, red light glows through it */
+/* a key: soft-touch rubber in a hole in the panel; lit, red light glows through it */
 void drawButton(juce::Graphics &g, juce::Rectangle<float> r, bool lit, bool down, bool over)
 {
     using namespace juce;
@@ -302,65 +300,6 @@ void drawLed(juce::Graphics &g, juce::Point<float> c, float s, float level)
     g.fillEllipse(Rectangle<float>(rr * 0.6f, rr * 0.45f).withCentre(c.translated(-rr * 0.32f, -rr * 0.38f)));
 }
 
-/* ------------------------------------------------------------------------- seven segments --- */
-void drawSevenSeg(juce::Graphics &g, juce::Rectangle<float> r, const juce::String &text, const bool dots[3])
-{
-    using namespace juce;
-    g.setColour(Colour(0xff0a0303));
-    g.fillRoundedRectangle(r, 2.5f);
-    g.setGradientFill(ColourGradient(Colour(0x30ff2010), r.getCentreX(), r.getCentreY(), Colour(0x00ff2010), r.getRight(), r.getCentreY(), true));
-    g.fillRoundedRectangle(r, 2.5f);
-    g.setColour(Colours::black);
-    g.drawRoundedRectangle(r, 2.5f, 1.0f);
-    /* a..g of each digit; the digits drawn slanted a little */
-    static const uint8_t SEG[16] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f, 0x77, 0x7c, 0x39, 0x5e, 0x79, 0x71};
-    auto in = r.reduced(r.getWidth() * 0.08f, r.getHeight() * 0.16f);
-    float dw = in.getWidth() / 3.0f, h = in.getHeight(), w = dw * 0.62f, t = jmax(1.6f, h * 0.11f);
-    for (int k = 0; k < 3; k++) {
-        juce_wchar ch = k < text.length() ? text[k] : ' ';
-        uint8_t m = 0;
-        if (ch >= '0' && ch <= '9')
-            m = SEG[ch - '0'];
-        else if (ch == 'U' || ch == 'u')
-            m = 0x3e;
-        else if (ch == 'F')
-            m = 0x71;
-        else if (ch == 'P')
-            m = 0x73;
-        else if (ch == '-')
-            m = 0x40;
-        else if (ch == 'b')
-            m = 0x7c;
-        float x0 = in.getX() + dw * (float)k + (dw - w) * 0.3f, y0 = in.getY();
-        auto seg = [&](int i, float ax, float ay, float bx, float by) {
-            bool on = (m >> i) & 1;
-            Path p;
-            float sl = 0.08f;
-            Point<float> a(x0 + ax * w - ay * h * sl + h * sl, y0 + ay * h), b(x0 + bx * w - by * h * sl + h * sl, y0 + by * h);
-            p.startNewSubPath(a);
-            p.lineTo(b);
-            g.setColour(on ? Colour(0xffff3018) : Colour(0xff2a0805));
-            g.strokePath(p, PathStrokeType(t, PathStrokeType::mitered, PathStrokeType::rounded));
-            if (on) {
-                g.setColour(Colour(0x60ff6040));
-                g.strokePath(p, PathStrokeType(t * 2.2f, PathStrokeType::mitered, PathStrokeType::rounded));
-                g.setColour(Colour(0xffff6a48));
-                g.strokePath(p, PathStrokeType(t * 0.45f, PathStrokeType::mitered, PathStrokeType::rounded));
-            }
-        };
-        const float e = 0.1f;
-        seg(0, e, 0.0f, 1.0f - e, 0.0f);
-        seg(1, 1.0f, e, 1.0f, 0.5f - e * 0.6f);
-        seg(2, 1.0f, 0.5f + e * 0.6f, 1.0f, 1.0f - e);
-        seg(3, e, 1.0f, 1.0f - e, 1.0f);
-        seg(4, 0.0f, 0.5f + e * 0.6f, 0.0f, 1.0f - e);
-        seg(5, 0.0f, e, 0.0f, 0.5f - e * 0.6f);
-        seg(6, e, 0.5f, 1.0f - e, 0.5f);
-        bool dt = dots && dots[k];
-        g.setColour(dt ? Colour(0xffff3a20) : Colour(0xff2a0805));
-        g.fillEllipse(Rectangle<float>(t * 1.15f, t * 1.15f).withCentre({x0 + w + t * 1.4f, y0 + h}));
-    }
-}
 
 /* ------------------------------------------------------------------------------- legends --- */
 void drawLegend(juce::Graphics &g, const juce::String &t, juce::Rectangle<float> r, float size, juce::Justification j, juce::Colour c)
@@ -503,155 +442,12 @@ void drawPanelFace(juce::Graphics &g, juce::Rectangle<float> r, float sc)
     g.fillRect(r);
 }
 
-void drawPlate(juce::Graphics &g, juce::Rectangle<float> r, float radius, float sc)
-{
-    using namespace juce;
-    Path p;
-    p.addRoundedRectangle(r, radius);
-    g.setColour(Colours::black.withAlpha(0.28f));       /* (printed thick: the faintest edge) */
-    g.strokePath(p, PathStrokeType(1.6f), AffineTransform::translation(0.5f, 1.0f));
-    g.setGradientFill(ColourGradient(col::plate.brighter(0.08f), r.getX(), r.getY(), col::plateDark, r.getX() + r.getWidth() * 0.3f, r.getBottom(), false));
-    g.fillPath(p);
-    coat(g, r, sc, 1, &p);
-    ColourGradient sh(Colours::white.withAlpha(0.06f), r.getX(), r.getY(), Colours::black.withAlpha(0.10f), r.getRight(), r.getBottom(), false);
-    g.setGradientFill(sh);
-    g.fillPath(p);
-    g.setColour(Colours::white.withAlpha(0.10f));
-    g.strokePath(p, PathStrokeType(0.8f));
-}
 
-void drawEndCap(juce::Graphics &g, juce::Rectangle<float> r, bool left)
-{
-    using namespace juce;
-    /* black anodized aluminium, brushed along its length, its chamfers catching the light */
-    g.setGradientFill(ColourGradient(Colour(0xff1b1c1e), r.getX(), 0.0f, Colour(0xff0b0b0c), r.getRight(), 0.0f, false));
-    g.fillRect(r);
-    Random rnd(left ? 17 : 29);
-    for (int i = 0; i < (int)(r.getWidth() * 3.0f); i++) {
-        float x = r.getX() + rnd.nextFloat() * r.getWidth();
-        g.setColour((rnd.nextBool() ? Colours::white : Colours::black).withAlpha(0.025f + 0.035f * rnd.nextFloat()));
-        g.drawLine(x, r.getY(), x + rnd.nextFloat() * 0.6f - 0.3f, r.getBottom(), 0.6f);
-    }
-    float ix = left ? r.getRight() - 3.0f : r.getX() + 1.0f;
-    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.22f), ix, 0.0f, Colours::white.withAlpha(0.0f), ix + (left ? -6.0f : 6.0f), 0.0f, false));
-    g.fillRect(left ? Rectangle<float>(r.getRight() - 8.0f, r.getY(), 8.0f, r.getHeight()) : Rectangle<float>(r.getX(), r.getY(), 8.0f, r.getHeight()));
-    float ox = left ? r.getX() : r.getRight() - 4.0f;
-    g.setColour(Colours::white.withAlpha(0.12f));
-    g.fillRect(ox, r.getY(), 1.2f, r.getHeight());
-    for (float y : {r.getY() + 28.0f, r.getBottom() - 28.0f}) /* two hex screws, as the module's */
-        for (int k = 0; k < 1; k++) {
-            Point<float> c(r.getCentreX(), y);
-            g.setColour(Colours::black.withAlpha(0.7f));
-            g.fillEllipse(Rectangle<float>(13.0f, 13.0f).withCentre(c.translated(0.4f, 0.8f)));
-            g.setGradientFill(ColourGradient(Colour(0xff4a4b4e), c.x - 4.0f, c.y - 4.0f, Colour(0xff111112), c.x + 5.0f, c.y + 5.0f, false));
-            g.fillEllipse(Rectangle<float>(12.0f, 12.0f).withCentre(c));
-            Path hex;
-            for (int s = 0; s < 6; s++) {
-                auto q = c.getPointOnCircumference(3.2f, (float)s * MathConstants<float>::pi / 3.0f + 0.3f);
-                s ? hex.lineTo(q) : hex.startNewSubPath(q);
-            }
-            hex.closeSubPath();
-            g.setColour(Colour(0xff050505));
-            g.fillPath(hex);
-        }
-}
 
-void drawLip(juce::Graphics &g, juce::Rectangle<float> r)
-{
-    using namespace juce;
-    /* the front extrusion: black anodized, the light along its upper chamfer */
-    g.setGradientFill(ColourGradient(Colour(0xff1d1e20), 0.0f, r.getY(), Colour(0xff0c0c0d), 0.0f, r.getBottom(), false));
-    g.fillRect(r);
-    Random rnd(53);
-    for (int i = 0; i < (int)(r.getHeight() * 5.0f); i++) {
-        float y = r.getY() + rnd.nextFloat() * r.getHeight();
-        g.setColour((rnd.nextBool() ? Colours::white : Colours::black).withAlpha(0.02f + 0.03f * rnd.nextFloat()));
-        g.drawLine(r.getX(), y, r.getRight(), y + rnd.nextFloat() - 0.5f, 0.5f);
-    }
-    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.20f), 0.0f, r.getY(), Colours::white.withAlpha(0.0f), 0.0f, r.getY() + 7.0f, false));
-    g.fillRect(r.withHeight(7.0f));
-    g.setColour(Colours::black);
-    g.fillRect(r.withHeight(1.2f));
-}
 
 /* A few years of use, over the print: the coat rubbed glossy round the knobs played most, light scuffs, fine
  * scratches, a few chips at the edges, the print worn thin in pin-holes. Gentle: a cared-for instrument. Fixed seeds:
  * the same panel every time. */
-void drawWear(juce::Graphics &g, juce::Rectangle<float> r, float px, const std::vector<juce::Point<float>> &played)
-{
-    using namespace juce;
-    Random rnd(4242);
-    auto P = [&](float mx, float my) { return Point<float>(r.getX() + mx * r.getWidth(), r.getY() + my * r.getHeight()); };
-    for (auto c : played) {
-        float rr = 30.0f + rnd.nextFloat() * 8.0f;
-        ColourGradient cg(Colours::white.withAlpha(0.0f), c.x, c.y, Colours::white.withAlpha(0.0f), c.x + rr * 1.6f, c.y, true);
-        cg.addColour(0.62, Colours::white.withAlpha(0.03f + 0.02f * rnd.nextFloat()));
-        g.setGradientFill(cg);
-        g.fillEllipse(Rectangle<float>(rr * 3.2f, rr * 3.2f).withCentre(c));
-        for (int k = 0; k < 22; k++) {
-            float a0 = rnd.nextFloat() * 6.283f, len = 0.3f + rnd.nextFloat() * 1.1f, rad = rr * (0.85f + rnd.nextFloat() * 0.6f);
-            Path p;
-            p.addCentredArc(c.x, c.y, rad, rad, 0.0f, a0, a0 + len, true);
-            g.setColour(Colour(0xffcfccc4).withAlpha(0.04f + 0.06f * rnd.nextFloat()));
-            g.strokePath(p, PathStrokeType(px));
-        }
-    }
-    for (int i = 0; i < 9; i++) {
-        auto c = P(rnd.nextFloat(), rnd.nextFloat());
-        float w = 30.0f + rnd.nextFloat() * 120.0f, h = w * (0.2f + rnd.nextFloat() * 0.3f), ang = rnd.nextFloat() * 3.14f;
-        Graphics::ScopedSaveState s(g);
-        g.addTransform(AffineTransform::rotation(ang, c.x, c.y));
-        float a = 0.02f + 0.035f * rnd.nextFloat();
-        g.setGradientFill(ColourGradient(Colour(0xff8a8780).withAlpha(a), c.x, c.y, Colour(0xff8a8780).withAlpha(0.0f), c.x + w * 0.5f, c.y, true));
-        g.fillEllipse(c.x - w * 0.5f, c.y - h * 0.5f, w, h);
-        for (int k = 0; k < 10; k++) {
-            float yy = c.y + (rnd.nextFloat() - 0.5f) * h * 0.8f, xx = c.x + (rnd.nextFloat() - 0.5f) * w * 0.6f;
-            g.setColour(Colour(0xff9a968c).withAlpha(a * 0.9f));
-            g.drawLine(xx - w * 0.2f, yy, xx + w * 0.2f, yy, px);
-        }
-    }
-    for (int i = 0; i < 240; i++) {
-        auto a = P(rnd.nextFloat(), rnd.nextFloat());
-        float len = rnd.nextFloat() < 0.85f ? 4.0f + rnd.nextFloat() * 30.0f : 30.0f + rnd.nextFloat() * 120.0f;
-        float ang = rnd.nextFloat() < 0.6f ? -0.3f + rnd.nextFloat() * 0.6f : rnd.nextFloat() * 3.14f;
-        auto b = a + Point<float>(std::cos(ang), std::sin(ang)) * len;
-        Path p;
-        p.startNewSubPath(a);
-        p.quadraticTo((a + b) * 0.5f + Point<float>(rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f) * len * 0.15f, b);
-        float w = px * (1.0f + rnd.nextFloat() * 0.6f);
-        PathStrokeType st(w, PathStrokeType::curved, PathStrokeType::rounded);
-        g.setColour(Colours::black.withAlpha(0.22f));
-        g.strokePath(p, st, AffineTransform::translation(w * 0.7f, w * 0.7f));
-        g.setColour(Colour(0xffc4c1b8).withAlpha(len > 50.0f ? 0.03f + 0.035f * rnd.nextFloat() : 0.045f + 0.09f * rnd.nextFloat()));
-        g.strokePath(p, st);
-    }
-    for (int i = 0; i < 7; i++) {
-        float t = rnd.nextFloat();
-        int side = rnd.nextInt(2);
-        Point<float> c = side == 0 ? P(t, 0.0f) : P(t, 1.0f);
-        c.y += (side == 0 ? 1.0f : -1.0f) * rnd.nextFloat() * 3.0f;
-        Path chip;
-        int n = 7 + rnd.nextInt(4);
-        float s = 0.8f + rnd.nextFloat() * rnd.nextFloat() * 3.5f;
-        for (int k = 0; k < n; k++) {
-            float a = (float)k / (float)n * 6.283f;
-            auto q = c + Point<float>(std::cos(a), std::sin(a)) * s * (0.45f + rnd.nextFloat() * 0.7f);
-            k ? chip.lineTo(q) : chip.startNewSubPath(q);
-        }
-        chip.closeSubPath();
-        g.setColour(Colours::black.withAlpha(0.5f));
-        g.strokePath(chip, PathStrokeType(px * 1.4f));
-        g.setGradientFill(ColourGradient(Colour(0xffc8c9c4), c.x - s, c.y - s, Colour(0xff626360), c.x + s, c.y + s, false));
-        g.fillPath(chip);
-    }
-    const int n = (int)(r.getWidth() * r.getHeight() * 0.002f / jmax(0.25f, px));
-    for (int i = 0; i < n; i++) {
-        auto c = P(rnd.nextFloat(), rnd.nextFloat());
-        float s = px * (0.8f + rnd.nextFloat() * 1.4f);
-        g.setColour(Colour(0xff2a2b2e).withAlpha(0.4f + 0.5f * rnd.nextFloat()));
-        g.fillEllipse(c.x, c.y, s, s * (0.6f + rnd.nextFloat() * 0.8f));
-    }
-}
 
 void drawScrew(juce::Graphics &g, juce::Point<float> c, float rr)
 {
@@ -676,49 +472,7 @@ void drawScrew(juce::Graphics &g, juce::Point<float> c, float rr)
     g.strokePath(p, PathStrokeType(rr * 0.06f), AffineTransform::rotation(a).translated(c.translated(rr * 0.05f, rr * 0.08f)));
 }
 
-void drawTag(juce::Graphics &g, juce::Rectangle<float> r, juce::Colour c)
-{
-    const juce::Image &tag = get().tag;
-    if (tag.isNull())
-        return;
-    auto fit = juce::RectanglePlacement(juce::RectanglePlacement::centred).appliedTo(tag.getBounds().toFloat(), r);
-    g.setColour(c);
-    g.drawImage(tag, fit, juce::RectanglePlacement::stretchToFit, true);
-}
 
-void drawLogo(juce::Graphics &g, juce::Rectangle<float> r, juce::Colour c)
-{
-    using namespace juce;
-    /* "F1VE": F and VE in the panel's colour, the 1 in the accent; heavy, leaning a little forward */
-    auto f = font(Face::logo, 100.0f);
-    auto glyphs = [&](const String &t) {
-        GlyphArrangement ga;
-        ga.addLineOfText(f, t, 0.0f, 0.0f);
-        Path p;
-        ga.createPath(p);
-        return p;
-    };
-    Path a = glyphs("F"), one = glyphs("1"), ve = glyphs("VE");
-    const float gap = a.getBounds().getHeight() * 0.09f;
-    one.applyTransform(AffineTransform::translation(a.getBounds().getRight() + gap - one.getBounds().getX(), 0.0f));
-    ve.applyTransform(AffineTransform::translation(one.getBounds().getRight() + gap - ve.getBounds().getX(), 0.0f));
-    Path all = a;
-    all.addPath(one);
-    all.addPath(ve);
-    auto b = all.getBounds();
-    const float shear = -0.12f;
-    float sc = jmin(r.getWidth() / (b.getWidth() + b.getHeight() * 0.12f), r.getHeight() / b.getHeight());
-    float w = b.getWidth() * sc, h = b.getHeight() * sc;
-    auto place = AffineTransform::translation(-b.getX(), -b.getY()).scaled(sc).sheared(shear, 0.0f)
-                     .translated(r.getCentreX() - w * 0.5f + h * 0.06f, r.getCentreY() - h * 0.5f);
-    for (auto *p : {&a, &one, &ve})
-        p->applyTransform(place);
-    g.setColour(c);
-    g.fillPath(a);
-    g.fillPath(ve);
-    g.setColour(col::orange);
-    g.fillPath(one);
-}
 
 void drawWaveIcon(juce::Graphics &g, juce::Rectangle<float> r, int shape, float thick)
 {
@@ -750,10 +504,186 @@ void drawWaveIcon(juce::Graphics &g, juce::Rectangle<float> r, int shape, float 
             p.lineTo(x0 + w * t, ym - (y1 - y0) * 0.5f * std::sin(t * MathConstants<float>::twoPi));
         }
         break;
+    case 7: {
+        const float hs[9] = {0.5f, 0.1f, 0.8f, 0.3f, 0.95f, 0.0f, 0.6f, 0.25f, 0.7f};
+        p.startNewSubPath(x0, y0 + (y1 - y0) * hs[0]);
+        for (int i = 1; i < 9; i++)
+            p.lineTo(x0 + w * (float)i / 8.0f, y0 + (y1 - y0) * hs[i]);
+        break;
+    }
     default:
         p.startNewSubPath(x0, y1); p.lineTo(x0, y0); p.lineTo(x0 + w * 0.22f, y0); p.lineTo(x0 + w * 0.22f, y1); p.lineTo(x1, y1);
         p.lineTo(x1, y0);
     }
     g.strokePath(p, PathStrokeType(thick, PathStrokeType::mitered, PathStrokeType::square));
 }
-} // namespace f5ui
+/* ------------------------------------------------------------------------------ AM-01's parts --- */
+void drawRackEar(juce::Graphics &g, juce::Rectangle<float> r)
+{
+    using namespace juce;
+    /* brushed aluminium: a cool grey, fine horizontal grain, its edges bevelled */
+    g.setGradientFill(ColourGradient(Colour(0xffb9bcbf), r.getX(), r.getY(), Colour(0xff8c8f93), r.getRight(), r.getBottom(), false));
+    g.fillRect(r);
+    Random rnd(4711);
+    for (float y = r.getY(); y < r.getBottom(); y += 0.9f) {
+        g.setColour((rnd.nextBool() ? Colours::white : Colours::black).withAlpha(0.025f + 0.04f * rnd.nextFloat()));
+        g.fillRect(r.getX(), y, r.getWidth(), 0.6f);
+    }
+    g.setColour(Colours::white.withAlpha(0.45f));
+    g.drawLine(r.getX() + 0.5f, r.getY(), r.getX() + 0.5f, r.getBottom(), 1.0f);
+    g.setColour(Colours::black.withAlpha(0.55f));
+    g.drawLine(r.getRight() - 0.5f, r.getY(), r.getRight() - 0.5f, r.getBottom(), 1.0f);
+    /* two oval slots, a screw in each */
+    for (float fy : {0.13f, 0.87f}) {
+        auto slot = Rectangle<float>(r.getWidth() * 0.5f, r.getWidth() * 0.24f).withCentre({r.getCentreX(), r.getY() + r.getHeight() * fy});
+        g.setColour(Colour(0xff0c0c0d));
+        g.fillRoundedRectangle(slot, slot.getHeight() * 0.5f);
+        g.setColour(Colours::white.withAlpha(0.35f));
+        g.drawRoundedRectangle(slot.translated(0.0f, 0.8f), slot.getHeight() * 0.5f, 0.8f);
+        drawScrew(g, slot.getCentre().translated(-slot.getWidth() * 0.12f, 0.0f), slot.getHeight() * 0.62f);
+    }
+}
+
+void drawSliderSlot(juce::Graphics &g, juce::Rectangle<float> t)
+{
+    using namespace juce;
+    const float cx = t.getCentreX(), top = t.getY() + 10.0f, bot = t.getBottom() - 10.0f;
+    /* the scale: 0 to 10 either side */
+    g.setColour(col::line.withAlpha(0.85f));
+    for (int i = 0; i <= 10; i++) {
+        float y = bot - (bot - top) * (float)i / 10.0f, len = i % 5 == 0 ? 9.0f : 5.0f;
+        g.drawLine(cx - 9.0f - len, y, cx - 9.0f, y, i % 5 == 0 ? 1.4f : 1.0f);
+        g.drawLine(cx + 9.0f, y, cx + 9.0f + len, y, i % 5 == 0 ? 1.4f : 1.0f);
+    }
+    /* the slot: a narrow dark gap, its lower lip catching the light */
+    auto slot = Rectangle<float>(5.0f, bot - top + 14.0f).withCentre({cx, (top + bot) * 0.5f});
+    g.setColour(Colours::white.withAlpha(0.10f));
+    g.fillRoundedRectangle(slot.translated(0.0f, 1.0f), 2.5f);
+    g.setColour(Colour(0xff050506));
+    g.fillRoundedRectangle(slot, 2.5f);
+}
+
+void drawSliderCap(juce::Graphics &g, juce::Rectangle<float> t, float pos)
+{
+    using namespace juce;
+    const float top = t.getY() + 10.0f, bot = t.getBottom() - 10.0f;
+    const float y = bot - (bot - top) * jlimit(0.0f, 1.0f, pos);
+    auto cap = Rectangle<float>(26.0f, 34.0f).withCentre({t.getCentreX(), y});
+    /* its shadow, then the cap: black plastic, ridged across, a white index line in its middle */
+    g.setColour(Colours::black.withAlpha(0.45f));
+    g.fillRoundedRectangle(cap.translated(1.5f, 3.0f).expanded(1.0f), 3.0f);
+    g.setGradientFill(ColourGradient(Colour(0xff3a3c40), cap.getX(), cap.getY(), Colour(0xff0d0e10), cap.getX(), cap.getBottom(), false));
+    g.fillRoundedRectangle(cap, 3.0f);
+    g.setColour(Colours::black.withAlpha(0.5f));
+    for (float ry = cap.getY() + 5.0f; ry < cap.getBottom() - 4.0f; ry += 3.4f)
+        if (std::abs(ry - y) > 3.0f)
+            g.drawLine(cap.getX() + 3.0f, ry, cap.getRight() - 3.0f, ry, 1.0f);
+    g.setColour(Colours::white.withAlpha(0.12f));
+    for (float ry = cap.getY() + 6.0f; ry < cap.getBottom() - 4.0f; ry += 3.4f)
+        if (std::abs(ry - y) > 3.0f)
+            g.drawLine(cap.getX() + 3.0f, ry, cap.getRight() - 3.0f, ry, 0.6f);
+    g.setColour(Colour(0xfff4f3ee));
+    g.fillRect(cap.getX() + 2.0f, y - 1.4f, cap.getWidth() - 4.0f, 2.8f);
+    g.setColour(Colours::white.withAlpha(0.25f));
+    g.drawLine(cap.getX() + 3.0f, cap.getY() + 0.8f, cap.getRight() - 3.0f, cap.getY() + 0.8f, 1.0f);
+    g.setColour(Colours::black.withAlpha(0.8f));
+    g.drawRoundedRectangle(cap, 3.0f, 0.8f);
+}
+
+void drawSwitch(juce::Graphics &g, juce::Rectangle<float> r, int n, int pos)
+{
+    using namespace juce;
+    /* the slot, and the slide's small black handle at its place (0 the bottom) */
+    auto slot = Rectangle<float>(14.0f, r.getHeight()).withCentre(r.getCentre());
+    g.setColour(Colours::white.withAlpha(0.10f));
+    g.fillRoundedRectangle(slot.translated(0.0f, 1.0f), 3.0f);
+    g.setColour(Colour(0xff060607));
+    g.fillRoundedRectangle(slot, 3.0f);
+    const float step = n > 1 ? (r.getHeight() - 20.0f) / (float)(n - 1) : 0.0f;
+    const float y = r.getBottom() - 10.0f - step * (float)jlimit(0, n - 1, pos);
+    auto h = Rectangle<float>(20.0f, 18.0f).withCentre({r.getCentreX(), y});
+    g.setColour(Colours::black.withAlpha(0.5f));
+    g.fillRoundedRectangle(h.translated(1.0f, 2.0f), 2.5f);
+    g.setGradientFill(ColourGradient(Colour(0xff55585d), h.getX(), h.getY(), Colour(0xff17181a), h.getX(), h.getBottom(), false));
+    g.fillRoundedRectangle(h, 2.5f);
+    g.setColour(Colours::white.withAlpha(0.3f));
+    g.drawLine(h.getX() + 3.0f, h.getY() + 0.9f, h.getRight() - 3.0f, h.getY() + 0.9f, 1.0f);
+    g.setColour(Colours::black.withAlpha(0.5f));
+    for (int i = -1; i <= 1; i++)
+        g.drawLine(h.getX() + 4.0f, y + (float)i * 4.0f, h.getRight() - 4.0f, y + (float)i * 4.0f, 1.0f);
+}
+
+void drawLcd(juce::Graphics &g, juce::Rectangle<float> r, const juce::String &line1, const juce::String &line2)
+{
+    using namespace juce;
+    /* the bezel, then the glass: lit from behind, yellow-green, brighter in its middle */
+    g.setColour(Colour(0xff0d0e0f));
+    g.fillRoundedRectangle(r.expanded(7.0f), 6.0f);
+    g.setColour(Colours::white.withAlpha(0.12f));
+    g.drawRoundedRectangle(r.expanded(7.0f).translated(0.0f, 1.0f), 6.0f, 1.0f);
+    ColourGradient glow(col::lcdBack.brighter(0.18f), r.getCentreX(), r.getCentreY(), col::lcdBack.darker(0.25f), r.getX(), r.getY(), true);
+    g.setGradientFill(glow);
+    g.fillRoundedRectangle(r, 3.0f);
+    /* the characters' cells, faintly there when not lit, as on a real LCD */
+    const int cols = 20;
+    const float cw = (r.getWidth() - 16.0f) / (float)cols, lh = (r.getHeight() - 12.0f) / 2.0f;
+    g.setColour(col::lcdInk.withAlpha(0.06f));
+    for (int row = 0; row < 2; row++)
+        for (int c = 0; c < cols; c++)
+            g.fillRect(Rectangle<float>(r.getX() + 8.0f + (float)c * cw + 1.0f, r.getY() + 6.0f + (float)row * lh + 2.0f, cw - 2.0f, lh - 4.0f));
+    auto f = font(Face::mono, lh * 0.82f);
+    for (int row = 0; row < 2; row++) {
+        auto t = (row ? line2 : line1).substring(0, cols);
+        for (int c = 0; c < t.length(); c++) {
+            auto cell = Rectangle<float>(r.getX() + 8.0f + (float)c * cw, r.getY() + 6.0f + (float)row * lh, cw, lh);
+            g.setFont(f);
+            g.setColour(col::lcdInk.withAlpha(0.18f));      /* (the letters' faint shadow on the backlight) */
+            g.drawText(String::charToString(t[c]), cell.translated(0.8f, 0.9f), Justification::centred, false);
+            g.setColour(col::lcdInk);
+            g.drawText(String::charToString(t[c]), cell, Justification::centred, false);
+        }
+    }
+    /* the glass: a soft reflection across its top */
+    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.16f), r.getX(), r.getY(), Colours::transparentWhite, r.getX(), r.getY() + r.getHeight() * 0.45f, false));
+    g.fillRoundedRectangle(r.reduced(1.0f), 3.0f);
+}
+
+void drawRibbon(juce::Graphics &g, juce::Rectangle<float> r, float v, bool touched, bool centre)
+{
+    using namespace juce;
+    g.setColour(Colours::black.withAlpha(0.5f));
+    g.fillRoundedRectangle(r.expanded(3.0f).translated(0.0f, 1.0f), 5.0f);
+    g.setGradientFill(ColourGradient(Colour(0xff1b1c1e), r.getX(), r.getY(), Colour(0xff0a0a0b), r.getRight(), r.getY(), false));
+    g.fillRoundedRectangle(r, 4.0f);
+    Random rnd(99);
+    for (int i = 0; i < (int)(r.getWidth() * r.getHeight() * 0.25f); i++) {
+        g.setColour((rnd.nextBool() ? Colours::white : Colours::black).withAlpha(0.06f));
+        g.fillRect(r.getX() + rnd.nextFloat() * r.getWidth(), r.getY() + rnd.nextFloat() * r.getHeight(), 0.7f, 0.7f);
+    }
+    if (centre) {
+        g.setColour(col::line.withAlpha(0.45f));
+        g.drawLine(r.getX() + 4.0f, r.getCentreY(), r.getRight() - 4.0f, r.getCentreY(), 1.0f);
+    }
+    if (touched) {                                     /* where the finger is: a red line of light */
+        float y = r.getBottom() - r.getHeight() * jlimit(0.0f, 1.0f, v);
+        g.setGradientFill(ColourGradient(col::red.withAlpha(0.55f), r.getCentreX(), y, Colours::transparentBlack, r.getCentreX(), y + 18.0f, true));
+        g.fillRect(r.withY(y - 18.0f).withHeight(36.0f).reduced(2.0f, 0.0f));
+        g.setColour(Colour(0xffff6a4a));
+        g.fillRect(r.getX() + 3.0f, y - 1.0f, r.getWidth() - 6.0f, 2.0f);
+    }
+    g.setColour(Colours::white.withAlpha(0.18f));
+    g.drawRoundedRectangle(r, 4.0f, 0.8f);
+}
+
+void drawLogo(juce::Graphics &g, juce::Rectangle<float> r)
+{
+    using namespace juce;
+    drawWide(g, "OpenAM-01", r.withTrimmedBottom(r.getHeight() * 0.3f), r.getHeight() * 0.56f, 1.2f, col::legend, Justification::left);
+    g.setColour(col::orange);
+    g.fillRect(r.getX(), r.getBottom() - r.getHeight() * 0.22f, r.getWidth() * 0.18f, 3.0f);
+    g.setColour(col::dim);
+    g.setFont(font(Face::label, r.getHeight() * 0.17f).withExtraKerningFactor(0.18f));
+    g.drawText("SYNTHESIZER MODULE", r.withTrimmedLeft(r.getWidth() * 0.21f).withTop(r.getBottom() - r.getHeight() * 0.3f),
+               Justification::centredLeft, false);
+}
+} // namespace amui

@@ -1,6 +1,6 @@
-# Builds F1VE (until 1.6 FAKE5) for Windows (VST3, Standalone) and the Mac (VST3, AU, Standalone; Apple Silicon and Intel) and Linux (VST3, LV2, Standalone) on every
-# push. The zips are under the run's "Artifacts"; a tag v* (or a release published on GitHub) also puts them in its
-# release.
+# Builds OpenAM-01 for Windows (VST3, Standalone), the Mac (VST3, AU, Standalone; Apple Silicon and Intel) and Linux
+# (VST3, LV2, Standalone) on every push (FAKE5's workflow, by swtdr34mz). The zips are under the run's "Artifacts";
+# a tag v* (or a release published on GitHub) also puts them in its release.
 # Mac runners are scarce (a few at a time for the whole account): the Mac builds only on a release (tag, release,
 # manual run) and on a pull request labelled 'mac' (set right before the merge) - not on every push.
 name: build
@@ -29,8 +29,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # the engine's tests (tests/engine_tests.cpp): every program at three rates, every effect and the reverb, FM, unison,
-  # chord memory, the arp, the sequencer, env routing, low split, 5 and 10 voices, any buffer size; no JUCE needed
+  # the engine's tests (tests/engine_tests.cpp): the factory bank against its .PRM files byte for byte, every patch at
+  # two rates, the assign modes and VOICES, HOLD, the arpeggio, the sequencer, KEY TRANSPOSE, the VCF's
+  # self-oscillation, any buffer size; no JUCE needed
   tests:
     runs-on: ubuntu-latest
     steps:
@@ -39,77 +40,6 @@ jobs:
         run: cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release && cmake --build build-tests --parallel 4
       - name: run
         run: build-tests/engine_tests
-
-  # the MPC plugin (mpc/): Akai's MPC Plugin SDK (pinned) builds it for the MPC's two CPUs and checks it; our own host
-  # test plays it as the MPC would (44.1 kHz, its block sizes, programs, its saved state); then the Open MPC
-  # catalog's zips, checked with its own tool
-  mpc:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: the MPC Plugin SDK (pinned)
-        run: |
-          git init -q mpc-sdk
-          git -C mpc-sdk remote add origin https://github.com/inmusic-software/mpc-plugin-builder-sdk
-          git -C mpc-sdk fetch -q --depth 1 origin a5949cf6fe2cbfb95bcbe0ddf1f7ef555e71f2be
-          git -C mpc-sdk checkout -q FETCH_HEAD
-      - name: version from the tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          v="${GITHUB_REF_NAME#v}"
-          sed -i -E "s/\"version\": \"[^\"]*\"/\"version\": \"$v\"/" mpc/plugin/plugin.json
-          grep '"version"' mpc/plugin/plugin.json
-      - name: build (native, arm32, arm64)
-        run: python3 mpc/build.py --sdk mpc-sdk --target all
-      - name: host test (the native build)
-        run: |
-          g++ -std=c++17 -O2 -Impc-sdk/framework mpc/test/mpc_host_test.cpp -ldl -o mpc_host_test
-          ./mpc_host_test "mpc/build/F1VE/build/native/f1ve.so"
-      - name: package
-        run: |
-          cd "mpc/build/F1VE/build"
-          file "swtdr34mz - VST - F1VE/VST/"*.so
-          cp "../README.md" "swtdr34mz - VST - F1VE/README.md"
-          zip -qr "$GITHUB_WORKSPACE/F1VE-MPC.zip" "swtdr34mz - VST - F1VE"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: F1VE-MPC
-          path: F1VE-MPC.zip
-      - name: the Open MPC catalog's tools (pinned)
-        run: |
-          git init -q openmpc
-          git -C openmpc remote add origin https://github.com/open-mpc/mpc-vst-plugins
-          git -C openmpc fetch -q --depth 1 origin aa81004516da80490a79b493061723513c438ff6
-          git -C openmpc checkout -q FETCH_HEAD
-      - name: catalog zips (per CPU) and the SDK zip
-        run: |
-          v=$(python3 -c "import json; print(json.load(open('mpc/plugin/plugin.json'))['version'])")
-          python3 openmpc/tools/sdk_release.py "mpc/build/F1VE/build/swtdr34mz - VST - F1VE" --version "$v" \
-            --id fake5 --repo swtdr34mz-afk/FAKE5 --license MPL-2.0 -o dist
-          cp F1VE-MPC.zip "dist/F1VE-$v-mpc-sdk.zip"
-          {
-            echo "## Open MPC catalog zips ($v)"
-            for z in dist/*-mpc-armv7.zip dist/*-mpc-aarch64.zip; do
-              echo; echo "### $(basename "$z")"; echo '```'
-              python3 openmpc/tools/catalog_check.py "$z" --catalog --expect-id fake5 --expect-repo swtdr34mz-afk/FAKE5 2>&1
-              echo '```'
-            done
-            echo; echo "### SHA-256"; echo '```'; (cd dist && sha256sum *.zip); echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          for z in dist/*-mpc-armv7.zip dist/*-mpc-aarch64.zip; do
-            python3 openmpc/tools/catalog_check.py "$z" --catalog --expect-id fake5 --expect-repo swtdr34mz-afk/FAKE5 > /dev/null
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: F1VE-catalog
-          path: dist/*.zip
-      - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'release' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        with:
-          files: dist/*.zip
 
   build:
     strategy:
@@ -127,7 +57,7 @@ jobs:
 
       - name: configure
         shell: bash
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release $([ "$RUNNER_OS" = Linux ] && echo -DFAKE5_HWTEST=ON)
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: build
         shell: bash
@@ -143,7 +73,7 @@ jobs:
             try { Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip; Expand-Archive pluginval.zip -DestinationPath pluginval; break }
             catch { if ($i -eq 6) { throw }; Start-Sleep -Seconds 10 }
           }
-          $p = Start-Process -FilePath pluginval/pluginval.exe -ArgumentList '--strictness-level','8','--timeout-ms','600000','--output-dir','pluginval-log','--validate','"build/Fake5_artefacts/Release/VST3/F1VE.vst3"' -Wait -PassThru -NoNewWindow
+          $p = Start-Process -FilePath pluginval/pluginval.exe -ArgumentList '--strictness-level','8','--timeout-ms','600000','--output-dir','pluginval-log','--validate','"build/OpenAm01_artefacts/Release/VST3/OpenAM-01.vst3"' -Wait -PassThru -NoNewWindow
           Get-ChildItem pluginval-log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName | Select-Object -Last 60 }
           if ($p.ExitCode -ne 0) { throw "pluginval failed ($($p.ExitCode))" }
 
@@ -158,12 +88,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $a = "build/Fake5_artefacts/Release"
-          $o = "F1VE-Windows"
+          $a = "build/OpenAm01_artefacts/Release"
+          $o = "OpenAM-01-Windows"
           New-Item -ItemType Directory -Force $o | Out-Null
-          Copy-Item -Recurse "$a/VST3/F1VE.vst3" $o/
+          Copy-Item -Recurse "$a/VST3/OpenAM-01.vst3" $o/
           Copy-Item README.md $o/
-          Compress-Archive -Path $o -DestinationPath F1VE-Windows.zip
+          Compress-Archive -Path $o -DestinationPath OpenAM-01-Windows.zip
 
       - name: auval (macOS)
         if: runner.os == 'macOS'
@@ -171,34 +101,25 @@ jobs:
         shell: bash
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R "build/Fake5_artefacts/Release/AU/F1VE.component" ~/Library/Audio/Plug-Ins/Components/
+          cp -R "build/OpenAm01_artefacts/Release/AU/OpenAM-01.component" ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
-          auval -v aumu Fak5 Swtd
+          auval -v aumu Oam1 Amrc
 
       - name: package (macOS)
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          a="build/Fake5_artefacts/Release"
-          o=F1VE-macOS
+          a="build/OpenAm01_artefacts/Release"
+          o=OpenAM-01-macOS
           mkdir -p $o
-          cp -R "$a/VST3/F1VE.vst3" "$a/AU/F1VE.component" "$a/Standalone/F1VE.app" $o/
+          cp -R "$a/VST3/OpenAM-01.vst3" "$a/AU/OpenAM-01.component" "$a/Standalone/OpenAM-01.app" $o/
           for b in $o/*.vst3 $o/*.component $o/*.app; do codesign --force --deep -s - "$b"; done
           cp README.md $o/
-          lipo -info "$o/F1VE.vst3/Contents/MacOS/F1VE"
+          lipo -info "$o/OpenAM-01.vst3/Contents/MacOS/OpenAM-01"
           ditto -c -k --sequesterRsrc --keepParent $o $o.zip
           # the installer: VST3, AU and app in their folders, no xattr step (packaging/macos/build_pkg.sh)
           packaging/macos/build_pkg.sh "$o" "$o.pkg"
           tar -czf $o.tar.gz $o   # (the same as a .tar.gz: some Macs' unzip had lost the plugins' signatures)
-
-      - name: hardware link test (Linux)
-        # the hardware link (swtd-hw/) against a pretend Take 5: inquiry, GET (the synth counting from 0 and from 1),
-        # the library, sending back byte for byte, FOLLOW's NRPNs (tests/hw_tests.cpp)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          cmake --build build --config Release --target Fake5HwTests --parallel 4
-          xvfb-run -a build/Fake5HwTests_artefacts/Release/Fake5HwTests swtd-hw/synths/sequential-take-5.json
 
       - name: pluginval (Linux)
         # the same check as on Windows, in a virtual screen. Up to three tries: pluginval's own VST3 host (stock JUCE 8
@@ -210,7 +131,7 @@ jobs:
           curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Linux.zip
           unzip -q pluginval.zip
           for i in 1 2 3; do
-            xvfb-run -a ./pluginval --strictness-level 8 --timeout-ms 600000 --validate "build/Fake5_artefacts/Release/VST3/F1VE.vst3" && exit 0
+            xvfb-run -a ./pluginval --strictness-level 8 --timeout-ms 600000 --validate "build/OpenAm01_artefacts/Release/VST3/OpenAM-01.vst3" && exit 0
             echo "::warning::pluginval try $i did not pass"
           done
           exit 1
@@ -219,10 +140,10 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          a="build/Fake5_artefacts/Release"
-          o=F1VE-Linux
+          a="build/OpenAm01_artefacts/Release"
+          o=OpenAM-01-Linux
           mkdir -p $o
-          cp -R "$a/VST3/F1VE.vst3" "$a/LV2/F1VE.lv2" "$a/Standalone/F1VE" $o/
+          cp -R "$a/VST3/OpenAM-01.vst3" "$a/LV2/OpenAM-01.lv2" "$a/Standalone/OpenAM-01" $o/
           cp README.md $o/
           tar czf $o.tar.gz $o
 
@@ -241,17 +162,17 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: F1VE-${{ matrix.name }}
+          name: OpenAM-01-${{ matrix.name }}
           path: |
-            F1VE-*.zip
-            F1VE-*.tar.gz
-            F1VE-*.pkg
+            OpenAM-01-*.zip
+            OpenAM-01-*.tar.gz
+            OpenAM-01-*.pkg
 
       - name: release
         if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'release' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            F1VE-*.zip
-            F1VE-*.tar.gz
-            F1VE-*.pkg
+            OpenAM-01-*.zip
+            OpenAM-01-*.tar.gz
+            OpenAM-01-*.pkg

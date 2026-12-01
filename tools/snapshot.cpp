@@ -1,11 +1,20 @@
 /* SPDX-License-Identifier: MPL-2.0
- * Copyright (C) 2026 swtdr34mz (FAKE5) */
-/* A picture of the editor (a PNG), without a window: for checking the panel's drawing. First it right-clicks (and
- * right-drags) every control: no parameter may change (a right click is the host's menu, never a value). Last it
- * drags every knob up with the left button: each must move its parameter (VOLUME, the one continuous one, too).
- *   Fake5Shot out.png [scale] [program] [display page] [line] */
+ * Copyright (C) 2026 swtdr34mz (FAKE5), OpenAM-01 changes Alan Marcero */
+/* The plugin driven as a host drives it, then a picture of the editor (a PNG) without a window:
+ *   - notes through processBlock, the state out and back in;
+ *   - a MIDI CC mapping (as the Open plugins'): CC 74 on VCF FREQ moves the sound and not the host's parameter, and
+ *     the mapping comes back with the state;
+ *   - every fader dragged up with the left button moves its parameter.
+ *   OpenAm01Shot out.png [scale] [program] */
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+
+static int fails = 0;
+static void check(bool ok, const char *what)
+{
+    std::printf("  [%s] %s\n", ok ? " ok " : "FAIL", what);
+    fails += ok ? 0 : 1;
+}
 
 int main(int argc, char **argv)
 {
@@ -13,14 +22,18 @@ int main(int argc, char **argv)
     juce::String out = argc > 1 ? argv[1] : "shot.png";
     float scale = argc > 2 ? (float)std::atof(argv[2]) : 1.0f;
     int prog = argc > 3 ? std::atoi(argv[3]) : 0;
-    Fake5Processor proc;
+    Am01Processor proc;
     proc.setCurrentProgram(prog);
     proc.uiScale = 1.0f;
+    proc.setPlayConfigDetails(0, 2, 48000.0, 512);
+    proc.prepareToPlay(48000.0, 512);
+    juce::AudioBuffer<float> buf(2, 512);
+    auto block = [&](juce::MidiBuffer m) {
+        buf.clear();
+        proc.processBlock(buf, m);
+        return buf.getMagnitude(0, 512);
+    };
     {
-        /* the processor as a host drives it: prepare, blocks with notes, its state out and back in */
-        proc.setPlayConfigDetails(0, 2, 48000.0, 512);
-        proc.prepareToPlay(48000.0, 512);
-        juce::AudioBuffer<float> buf(2, 512);
         float peak = 0.0f;
         for (int b = 0; b < 200; b++) {
             juce::MidiBuffer m;
@@ -30,101 +43,83 @@ int main(int argc, char **argv)
             if (b == 190)
                 for (int n : {48, 55, 60, 64})
                     m.addEvent(juce::MidiMessage::noteOff(1, n), 0);
-            buf.clear();
-            proc.processBlock(buf, m);
-            peak = juce::jmax(peak, buf.getMagnitude(0, 512));
+            peak = juce::jmax(peak, block(m));
         }
+        check(peak > 0.01f && peak < 1.6f, "the patch sounds through processBlock");
         juce::MemoryBlock st;
         proc.getStateInformation(st);
         proc.setStateInformation(st.getData(), (int)st.getSize());
-        std::printf("processed: peak %.3f, state %d bytes\n", peak, (int)st.getSize());
+        check(proc.programName() == proc.getProgramName(prog), "the state brings the patch back");
+    }
+    {
+        int host = proc.value(am::P_VCF_FREQ);
+        proc.midiCc.assignCc("vcf_freq", 74);
+        juce::MidiBuffer m;
+        m.addEvent(juce::MidiMessage::controllerEvent(1, 74, 0), 0);
+        block(m);
+        auto *q = proc.param(am::P_VCF_FREQ);
+        int hostNow = (int)std::lround(q->convertFrom0to1(q->getValue()));
+        check(proc.value(am::P_VCF_FREQ) == 0 && hostNow == host, "CC 74 moves VCF FREQ, the host's value stays");
+        juce::MemoryBlock st;
+        proc.getStateInformation(st);
+        proc.midiCc.assignCc("vcf_freq", -1);
+        proc.setStateInformation(st.getData(), (int)st.getSize());
+        check(proc.midiCc.assignment("vcf_freq") == 74, "the CC mapping comes back with the state");
     }
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
-    ed->setSize(Fake5Panel::W, Fake5Panel::H);
-    if (argc > 4)
-        if (auto *panel = dynamic_cast<Fake5Panel *>(ed->getChildComponent(0)))
-            panel->openPage((Fake5Panel::Page)std::atoi(argv[4]), argc > 5 ? std::atoi(argv[5]) : 0);
-    for (auto *c : ed->getChildren())             /* (the live parts: their state, as the timer would) */
-        for (auto *k : c->getChildren())
-            if (auto *lv = dynamic_cast<Fake5Panel::Live *>(k))
-                lv->poll();
-    {
-        auto values = [&proc] {
-            std::vector<float> v;
-            for (auto *p : proc.getParameters())
-                v.push_back(p->getValue());
-            return v;
-        };
-        auto before = values();
-        int n = 0;
-        auto right = juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier);
-        auto src = juce::Desktop::getInstance().getMainMouseSource();
+    ed->setSize(Am01Panel::W, Am01Panel::H);
+    auto parts = [&ed] {
+        std::vector<juce::Component *> v;
         for (auto *c : ed->getChildren())
-            for (auto *k : c->getChildren()) {
-                if (!k->isVisible() || dynamic_cast<Fake5Panel::Live *>(k) == nullptr)
-                    continue;
-                auto mid = k->getLocalBounds().getCentre().toFloat();
-                auto t = juce::Time::getCurrentTime();
-                juce::MouseEvent down(src, mid, right, 0.0f, 0, 0, 0, 0, k, k, t, mid, t, 1, false);
-                juce::MouseEvent drag(src, mid.translated(0.0f, -80.0f), right, 0.0f, 0, 0, 0, 0, k, k, t, mid, t, 1, true);
-                k->mouseDown(down);
-                k->mouseDrag(drag);
-                k->mouseUp(drag);
-                n++;
-            }
-        auto after = values();
-        int changed = 0;
-        for (size_t i = 0; i < before.size(); i++)
-            if (before[i] != after[i]) {
-                std::printf("FAIL: a right click changed %s\n", proc.getParameters()[(int)i]->getName(40).toRawUTF8());
-                changed++;
-            }
-        std::printf("right clicks on %d controls: %d parameters changed\n", n, changed);
-        if (changed)
-            return 1;
-    }
+            for (auto *k : c->getChildren())
+                v.push_back(k);
+        return v;
+    };
+    for (auto *k : parts())
+        if (auto *lv = dynamic_cast<Am01Panel::Live *>(k))
+            lv->poll();
     auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, scale);
-    if (auto *hwshot = std::getenv("HWSHOT")) {   /* the hardware link's panel, over the editor */
-        for (auto *c : ed->getChildren())
-            if (juce::String(typeid(*c).name()).contains("LinkButton"))
-                proc.hw.showPanel(*c);
-        auto im2 = ed->createComponentSnapshot(ed->getLocalBounds(), true, scale);
-        juce::File f2(hwshot);
-        f2.deleteFile();
-        juce::FileOutputStream os2(f2);
-        juce::PNGImageFormat().writeImageToStream(im2, os2);
-        std::printf("wrote %s\n", hwshot);
-    }
     juce::File f = juce::File::getCurrentWorkingDirectory().getChildFile(out);
     f.deleteFile();
-    juce::FileOutputStream os(f);
-    juce::PNGImageFormat().writeImageToStream(img, os);
+    {
+        juce::FileOutputStream os(f);
+        juce::PNGImageFormat().writeImageToStream(img, os);
+    }
     std::printf("wrote %s (%d x %d)\n", f.getFullPathName().toRawUTF8(), img.getWidth(), img.getHeight());
     {
         auto src = juce::Desktop::getInstance().getMainMouseSource();
         auto left = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier);
-        auto *vol = proc.apvts.getParameter("volume");
-        vol->setValueNotifyingHost(0.5f);
-        int n = 0;
-        for (auto *c : ed->getChildren())
-            for (auto *k : c->getChildren()) {
-                if (!k->isVisible() || juce::String(typeid(*k).name()).indexOf("Knob") < 0)
-                    continue;
-                auto mid = k->getLocalBounds().getCentre().toFloat();
-                auto t = juce::Time::getCurrentTime();
-                juce::MouseEvent down(src, mid, left, 0.0f, 0, 0, 0, 0, k, k, t, mid, t, 1, false);
-                juce::MouseEvent drag(src, mid.translated(0.0f, -40.0f), left, 0.0f, 0, 0, 0, 0, k, k, t, mid, t, 1, true);
-                k->mouseDown(down);
-                k->mouseDrag(drag);
-                k->mouseUp(drag);
-                n++;
-            }
-        std::printf("left drags on %d knobs: VOLUME %.2f (from 0.50)\n", n, vol->getValue());
-        if (vol->getValue() <= 0.5f) {
-            std::printf("FAIL: the VOLUME knob does not turn\n");
-            return 1;
+        int n = 0, moved = 0;
+        for (auto *k : parts()) {
+            if (!k->isVisible() || juce::String(typeid(*k).name()).indexOf("Fader") < 0)
+                continue;
+            auto params = proc.getParameters();
+            std::vector<float> v0;
+            for (auto *p : params)
+                v0.push_back(p->getValue());
+            auto changed = [&] {
+                for (size_t i = 0; i < v0.size(); i++)
+                    if (params[(int)i]->getValue() != v0[i])
+                        return true;
+                return false;
+            };
+            auto mid = juce::Point<float>((float)k->getWidth() * 0.5f, (float)k->getHeight() * 0.5f);
+            auto t = juce::Time::getCurrentTime();
+            auto at = [&](float dy, bool drag) {
+                return juce::MouseEvent(src, mid.translated(0.0f, dy), left, 0.0f, 0, 0, 0, 0, k, k, t, mid, t, 1, drag);
+            };
+            k->mouseDown(at(0.0f, false));
+            k->mouseDrag(at(-60.0f, true));
+            if (!changed())                          /* (a fader already at the top: down instead) */
+                k->mouseDrag(at(60.0f, true));
+            k->mouseUp(at(0.0f, false));
+            n++;
+            moved += changed() ? 1 : 0;
         }
+        std::printf("  left drags on %d faders: %d moved their parameter\n", n, moved);
+        check(n == 19 && moved == n, "every fader moves its parameter");
     }
     ed.reset();
-    return 0;
+    std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
+    return fails ? 1 : 0;
 }

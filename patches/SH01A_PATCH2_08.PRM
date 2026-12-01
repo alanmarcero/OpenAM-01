@@ -1,0 +1,33 @@
+LfoRate	= 0
+LfoMode	= 0
+LfoWaveform	= 2
+VcoModDepth	= 0
+VcoRange	= 4
+VcoPulseWidth	= 255
+VcoPwmSource	= 1
+MixPwmLevel	= 0
+MixSawLevel	= 0
+MixSubLevel	= 200
+MixSubType	= 1
+MixNoiseLevel	= 0
+VcfCutoff	= 170
+VcfResonance	= 0
+VcfEnvDepth	= 180
+VcfModDepth	= 0
+VcfKeyFollow	= 0
+VcaEnvMode	= 0
+EnvTrgMode	= 2
+EnvAttack	= 0
+EnvDecay	= 46
+EnvSustain	= 66
+EnvRelease	= 42
+AsgnMode	= 3
+BendDepthVco	= 0
+BendDepthVcf	= 255
+ModDepth	= 6
+PortamentoMode	= 1
+PortamentoTime	= 0
+NoiseMode	= 1
+AsgnChord 2	= SW=1,SHIFT=-12
+AsgnChord 3	= SW=1,SHIFT=-12
+AsgnChord 4	= SW=1,SHIFT=-12

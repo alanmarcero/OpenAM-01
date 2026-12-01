@@ -1,6 +1,6 @@
 # Automatic release: when the number in VERSION goes up on main, the release v<VERSION> is made by itself - with the
 # notes of that version from CHANGES.md (the section '## <VERSION>') - and the build workflow then builds it and puts
-# its downloads into it. Nothing else to do: merge, and the release, the website and the Discord post follow.
+# its downloads into it.
 name: auto release
 on:
   push:

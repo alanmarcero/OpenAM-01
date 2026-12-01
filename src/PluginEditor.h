@@ -1,121 +1,97 @@
 /* SPDX-License-Identifier: MPL-2.0
- * Copyright (C) 2026 swtdr34mz (FAKE5) */
-/* The editor: FAKE5's front panel, drawn at 1840 x 690 and scaled to the window (drag the corner),
- * with the keyboard version's TRANSPOSE and LOW SPLIT, and FAKE5's own VOICES (5 or 10) and HOST SYNC. No keys: played
- * from MIDI (the standalone app: a MIDI keyboard).
+ * Copyright (C) 2026 swtdr34mz (FAKE5), AM-01 changes Alan Marcero */
+/* The editor: the SH-01A's controls on a 3U-high rack front with a backlit LCD, drawn at 1920 x 660 and scaled to the
+ * window (drag the corner). The top row is the SH-01A's synth panel (LFO, VCO, SOURCE MIXER, VCF, VCA, ENV); the left
+ * block its ribbons, BENDER, MOD, PORTAMENTO and TRANSPOSE; the bottom row the LCD, VALUE / TEMPO / TUNE, SEQUENCER,
+ * ARPEGGIO, HOLD / LEGATO, KEY TRANSPOSE / REST, the assign mode, the chord voices and the patch keys 1-8.
  *
- * The OLED works as the Take 5's: its home shows the tempo, the clock divide, the program, the arp's mode and the
- * effect; a control touched shows its value for a moment; PROGRAM, GLOBAL, SRC ASSIGN and DEST ASSIGN open their
- * pages, SELECT picks a line and VALUE sets it. DEST ASSIGN (and an LFO's DEST) armed, the next knob touched becomes
- * the destination, as on the Take 5. With the mouse: the wheel over the display is VALUE, a click picks from a list
- * (on the home page: a program). */
+ * The LCD shows the patch and the last control touched; a click on it lists every patch (and WRITE, IMPORT), the
+ * wheel over it steps through them. MENU holds what the SH-01A keeps in its SYSTEM: NOISE MODE, LFO MODE, and
+ * OpenAM-01's own VOICES, HOST SYNC and QUALITY. A right click on a control maps a MIDI controller to it, as in the
+ * Open plugins. */
 #pragma once
-#include "TipsText.h"
 #include "PluginProcessor.h"
 #include "ui/Look.h"
-#include "SectionZoom.h"
 
-class Fake5Panel : public juce::Component, private juce::Timer
+class Am01Panel : public juce::Component, private juce::Timer
 {
 public:
-    static constexpr int W = 1840, H = 690;
-    explicit Fake5Panel(Fake5Processor &);
-    ~Fake5Panel() override;
+    static constexpr int W = 1920, H = 660;
+    explicit Am01Panel(Am01Processor &);
+    ~Am01Panel() override;
     void paint(juce::Graphics &) override;
 
-    Fake5Processor &proc;
-    szoom::Sharp sharp;                      /* (the section zoom: the shown section drawn sharp) */
-    std::vector<szoom::Section> zoomSections();
-    static inline bool firstOrder = false;   /* (the MPC skin's renderer: the bands as written, it cuts its pages from them) */
-
-    /* what the display shows */
-    enum Page { P_HOME, P_PROGRAM, P_GLOBAL, P_MOD, P_LFODEST, P_SEQ };
-    struct Entry {
-        juce::String label;
-        std::function<int()> get;
-        std::function<void(int)> set;
-        int lo = 0, hi = 127;
-        std::function<juce::String(int)> text;
-    };
-    Page page = P_HOME;
-    int item = 0;
-    std::vector<Entry> entries() const;
-    void openPage(Page p, int at = 0);
-    void selectTurn(int d);
-    void valueTurn(int d);
-    void touch(int p);                           /* a parameter in hand */
-    void touchGlobal(juce::RangedAudioParameter *);
-    void entryMenu(juce::Rectangle<int> screen);
-    void programMenu(juce::Rectangle<int> screen);
-    void writeDialog();
-    void loadSyx();
-    void saveSyx();
-    static constexpr int LOAD_ITEM = 100000, SAVE_ITEM = 100001;
-    void message(const juce::String &);          /* a line on the display for a moment */
-    juce::String valueText(int p, int v) const;
-    int bankOf(int program) const;               /* (banks of 16: factory 1.., your programs 1..) */
-    void gotoProgram(int index);
-
-    int lfoSel = 0, modSlot = 0, bank = 0;
-    bool armDest = false, armLfoDest = false;    /* DEST ASSIGN / the LFO's DEST: the next knob touched */
-    int shownParam = -1;
-    juce::RangedAudioParameter *shownGlobal = nullptr;
-    double shownAt = -10.0;
-    juce::String msg;
-    juce::Component *oledView = nullptr;
-
+    Am01Processor &proc;
     struct Live {
         virtual ~Live() = default;
         virtual void poll() = 0;
     };
 
+    void touch(int p);                           /* a control in hand: its value on the LCD for a moment */
+    void message(const juce::String &);          /* a line on the LCD for a moment */
+    juce::String lcdLine(int row) const;
+    void patchMenu(juce::Rectangle<int> screen);
+    void setupMenu(juce::Rectangle<int> screen);
+    void writeDialog();
+    void importPatches();
+    void gotoProgram(int index);
+    int bank = 0;                                /* the patch keys' bank (eight a bank) */
+
 private:
+    struct Text {
+        juce::String s;
+        juce::Rectangle<float> r;
+        float size;
+        juce::Justification j;
+    };
+    struct Frame {
+        juce::Rectangle<float> r;
+        juce::String title;
+    };
+    struct Icon {
+        juce::Rectangle<float> r;
+        int shape;
+    };
+
     void timerCallback() override;
     void build();
     void paintBackground(juce::Graphics &, float sc);
-    void paintBackgroundRaw(juce::Graphics &, float sc);
-    /* FAKE5's own arrangement: the synthesis plates on top, the controls' row under them (the layout is written in the
-       order of the first panel; these move each band to its place) */
-    static constexpr float BAND_S = 288.0f, BAND_E = 548.0f;
-    static float bandY(float y) { return y < BAND_S ? y + (BAND_E - BAND_S) : (y < BAND_E ? y - BAND_S : y); }
-    static float bandShift(float y) { return bandY(y) - y; }
+    /* the parts and their legends */
+    void fader(int p, float x, const juce::String &label, int icon = -1);
+    void slide(int p, float x, float y0, float y1, const juce::StringArray &labelsTopDown, bool labelsAround = false);
+    void stepped(int p, float cx, float cy, const juce::String &label, const juce::StringArray &labels, const int *icons = nullptr);
+    void pot(juce::RangedAudioParameter *param, int p, float cx, float cy, float size, const juce::String &label);
+    juce::Component *key(float cx, float cy, const juce::String &label, std::function<void()> press, std::function<bool()> lit);
+    void frame(float x0, float y0, float x1, float y1, const juce::String &title);
+    void text(const juce::String &s, float cx, float cy, float size = 12.0f, float w = 90.0f);
 
-    f5ui::Look look;
+    amui::Look look;
     std::vector<std::unique_ptr<juce::Component>> parts;
     std::vector<Live *> live;
+    std::vector<Text> texts;
+    std::vector<Frame> frames;
+    std::vector<Icon> icons;
+    std::vector<juce::Rectangle<float>> slots;
     juce::Image background;
     float backgroundScale = 0.0f;
-    std::vector<double> taps;
+    juce::Component *lcd = nullptr;
+    int shownParam = -1;
+    double shownAt = -10.0;
+    juce::String msg, shownLines[2];
     juce::Component::SafePointer<juce::AlertWindow> dialog;
-    std::unique_ptr<juce::FileChooser> chooser;
     template <class T, class... A> T *add(A &&...a);
-    friend class Oled;
 };
 
-class Fake5Editor : public juce::AudioProcessorEditor
+class Am01Editor : public juce::AudioProcessorEditor
 {
 public:
-    explicit Fake5Editor(Fake5Processor &);
+    explicit Am01Editor(Am01Processor &);
     void resized() override;
-    void placeHw()                               /* (in the bottom strip, left of ?, as tall as it) */
-    {
-        if (hwButton == nullptr)
-            return;
-        float W = (float)getWidth(), H = (float)getHeight(), h = juce::jmax(16.0f, 0.016f * W);
-        hwButton->setBounds(juce::Rectangle<float>(h * 4.2f, h).withCentre({0.79f * W, 0.962f * H}).toNearestInt());
-        hwButton->toFront(false);
-    }
-    bool sized = false;                      /* (resizes during the constructor keep nothing) */
 
 private:
-    Fake5Processor &proc;
-    juce::SharedResourcePointer<f5ui::UiResources> resources;   // (before the panel: freed after it)
-    Fake5Panel panel;
-    szoom::Driver zoom{*this, panel, (float)Fake5Panel::W, (float)Fake5Panel::H, f5ui::col::legend, f5ui::col::legend, &panel.sharp};   /* (the section zoom) */
-    /* tooltips (the control under the mouse: its name and the manual's line) and the ? button (SwtdHelp.h) */
-    swtd::Tips tips { this, "fake5", kTips };
-    swtd::HelpButton help { "fake5" };
-    /* TAKE 5: the hardware link's button (left of ?): its panel over the window */
-    std::unique_ptr<juce::Component> hwButton;
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Fake5Editor)
+    Am01Processor &proc;
+    juce::SharedResourcePointer<amui::UiResources> resources;   // (before the panel: freed after it)
+    Am01Panel panel;
+    bool sized = false;                          /* (resizes during the constructor keep nothing) */
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Am01Editor)
 };
