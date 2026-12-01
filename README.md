@@ -31,8 +31,9 @@ swtdr34mz (its band-limited oscillator, OTA filter, oversampling, patch folder a
   shows them: 1-1 to 8-8. `tools/make_factory.py` turns them into `dsp/FactoryPatches.inc`.
 - WRITE saves the sound as an SH-01A .PRM file in `Documents/OpenAM-01/Patches`.
 - IMPORT takes .PRM files, or a zip of an SH-01A BACKUP folder (it lands as a bank of its own).
-- Click the LCD for every patch; the wheel over it, or VALUE, steps through them; BANK and the keys 1-8 work as on the
-  SH-01A.
+- PREV and NEXT under the LCD step through every patch, across the banks and round from the last to 1-1; held, they
+  run on. The wheel over the LCD and VALUE do the same. BANK - / BANK + and the keys 1-8 work as on the SH-01A, and a
+  click on the LCD lists every patch.
 
 ## Building
 

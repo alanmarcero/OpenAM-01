@@ -4,6 +4,7 @@
  *   - notes through processBlock, the state out and back in;
  *   - a MIDI CC mapping (as the Open plugins'): CC 74 on VCF FREQ moves the sound and not the host's parameter, and
  *     the mapping comes back with the state;
+ *   - PREV and NEXT go round every patch and across the banks;
  *   - every fader dragged up with the left button moves its parameter.
  *   OpenAm01Shot out.png [scale] [program] */
 #include "PluginProcessor.h"
@@ -68,6 +69,19 @@ int main(int argc, char **argv)
     }
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
     ed->setSize(Am01Panel::W, Am01Panel::H);
+    if (auto *panel = dynamic_cast<Am01Panel *>(ed->getChildComponent(0))) {
+        const int last = proc.programCount() - 1;
+        proc.setCurrentProgram(0);
+        panel->stepPatch(-1);
+        check(proc.getCurrentProgram() == last, "PREV from 1-1 goes round to the last patch");
+        panel->stepPatch(1);
+        check(proc.getCurrentProgram() == 0, "NEXT from the last patch comes back to 1-1");
+        for (int i = 0; i < 8; i++)
+            panel->stepPatch(1);
+        check(proc.getProgramName(proc.getCurrentProgram()) == "2-1" && panel->bank == 1, "NEXT goes on into the next bank");
+        proc.setCurrentProgram(prog);
+        panel->bank = prog / 8;
+    }
     auto parts = [&ed] {
         std::vector<juce::Component *> v;
         for (auto *c : ed->getChildren())

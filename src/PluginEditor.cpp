@@ -265,7 +265,7 @@ private:
 };
 
 /* --------------------------------------------------------------------------------- a key --- */
-class Key : public juce::Component, public Panel::Live
+class Key : public juce::Component, public Panel::Live, private juce::Timer
 {
 public:
     Key(Panel &pn, std::function<void()> press, std::function<bool()> on) : onPress(std::move(press)), isOn(std::move(on)), panel(pn)
@@ -276,9 +276,19 @@ public:
     std::function<bool()> isOn;
     std::function<void(int)> onDrag;                /* (a chord voice: dragged up or down, its shift) */
     juce::String ccId;                              /* the parameter a right click maps a controller to (none: no menu) */
+    int arrow = 0;                                  /* a triangle on its face: -1 left, 1 right */
+    bool repeats = false;                           /* held: pressed again and again (PREV, NEXT) */
     void paint(juce::Graphics &g) override
     {
-        drawButton(g, getLocalBounds().toFloat().withSizeKeepingCentre(36.0f, 24.0f), lit, down, isMouseOver());
+        auto face = getLocalBounds().toFloat().withSizeKeepingCentre(36.0f, 24.0f);
+        drawButton(g, face, lit, down, isMouseOver());
+        if (arrow != 0) {
+            auto c = face.getCentre().translated(0.0f, down ? 0.0f : -0.8f);
+            juce::Path t;
+            t.addTriangle(c.x - 4.0f * (float)arrow, c.y - 6.0f, c.x - 4.0f * (float)arrow, c.y + 6.0f, c.x + 6.0f * (float)arrow, c.y);
+            g.setColour(col::legend.withAlpha(0.9f));
+            g.fillPath(t);
+        }
     }
     void poll() override
     {
@@ -299,6 +309,10 @@ public:
         dragged = 0;
         startY = e.position.y;
         repaint();
+        if (repeats && onPress) {
+            onPress();
+            startTimer(350);                     /* (a moment's wait, then quickly on) */
+        }
     }
     void mouseDrag(const juce::MouseEvent &e) override
     {
@@ -316,12 +330,19 @@ public:
             return;
         down = false;
         repaint();
-        if (dragged == 0 && onPress)
+        stopTimer();
+        if (!repeats && dragged == 0 && onPress)
             onPress();
         poll();
     }
 
 private:
+    void timerCallback() override
+    {
+        if (onPress)
+            onPress();
+        startTimer(110);
+    }
     Panel &panel;
     bool lit = false, down = false;
     int dragged = 0;
@@ -369,6 +390,29 @@ private:
     float value = isPitch ? 0.5f : 0.0f;
 };
 
+/* ------------------------------------------------------------------------- the keys' bank --- */
+/* the bank the patch keys 1-8 play from, always in sight (the SH-01A shows it only on its display) */
+class BankLabel : public juce::Component, public Panel::Live
+{
+public:
+    explicit BankLabel(Panel &pn) : panel(pn) { setInterceptsMouseClicks(false, false); }
+    void paint(juce::Graphics &g) override
+    {
+        drawLegend(g, "BANK " + juce::String(shown + 1), getLocalBounds().toFloat(), 11.0f, juce::Justification::centredRight, col::orange);
+    }
+    void poll() override
+    {
+        if (panel.bank != shown) {
+            shown = panel.bank;
+            repaint();
+        }
+    }
+
+private:
+    Panel &panel;
+    int shown = -1;
+};
+
 /* --------------------------------------------------------------------------------- the LCD --- */
 class Lcd : public juce::Component
 {
@@ -380,7 +424,7 @@ public:
     {
         int d = w.deltaY > 0 ? -1 : w.deltaY < 0 ? 1 : 0;
         if (d)
-            panel.gotoProgram(juce::jlimit(0, panel.proc.programCount() - 1, panel.proc.getCurrentProgram() + d));
+            panel.stepPatch(d);
     }
 
 private:
@@ -460,6 +504,12 @@ juce::String Panel::lcdLine(int row) const
     if (kt != 0)
         left << (kt > 0 ? "  KEY+" : "  KEY") << kt;
     return pad(left, right);
+}
+
+void Panel::stepPatch(int d)
+{
+    const int n = proc.programCount();
+    gotoProgram(((proc.getCurrentProgram() + d) % n + n) % n);
 }
 
 void Panel::gotoProgram(int index)
@@ -713,7 +763,7 @@ void Panel::build()
     /* ---- the bottom row ---- */
     lcd = add<Lcd>(*this);
     lcd->setBounds(468, 436, 386, 104);
-    add<Knob>(*this, [this](int d) { gotoProgram(juce::jlimit(0, proc.programCount() - 1, proc.getCurrentProgram() + d)); })
+    add<Knob>(*this, [this](int d) { stepPatch(d); })
         ->setBounds(juce::Rectangle<float>(58.0f, 58.0f).withCentre({902.0f, 480.0f}).toNearestInt());
     text("VALUE", 902.0f, 522.0f, 12.0f, 80.0f);
     pot(proc.param(P_TEMPO), P_TEMPO, 982.0f, 480.0f, 58.0f, "TEMPO");
@@ -761,15 +811,15 @@ void Panel::build()
         }, [this] { return proc.keyTransArmed.load() ? proc.beatLed.load() : proc.keyTransNow.load() != 0; });
     pot(proc.apvts.getParameter("volume"), -1, 1790.0f, 478.0f, 66.0f, "VOLUME");
 
-    /* the second row: BANK, WRITE, IMPORT, MENU under the LCD; the assign mode, the chord voices, the patch keys */
-    key(498.0f, 590.0f, "BANK -", [this] {
-            bank = juce::jmax(0, bank - 1);
-            message("BANK " + juce::String(bank + 1));
-        }, [] { return false; });
-    key(556.0f, 590.0f, "BANK +", [this] {
-            bank = juce::jmin((proc.programCount() - 1) / 8, bank + 1);
-            message("BANK " + juce::String(bank + 1));
-        }, [] { return false; });
+    /* the second row: PREV, NEXT, WRITE, IMPORT, MENU under the LCD; the assign mode, the chord voices, BANK and the
+     * patch keys. PREV and NEXT go through every patch, across the banks and round (held: on and on), where the
+     * SH-01A has a bank knob and eight keys */
+    for (int d : {-1, 1}) {
+        auto *k = static_cast<Key *>(key(d < 0 ? 498.0f : 556.0f, 590.0f, d < 0 ? "PREV" : "NEXT", [this, d] { stepPatch(d); },
+                                         [] { return false; }));
+        k->arrow = d;
+        k->repeats = true;
+    }
     key(650.0f, 590.0f, "WRITE", [this] { writeDialog(); }, [] { return false; });
     key(720.0f, 590.0f, "IMPORT", [this] { importPatches(); }, [] { return false; });
     auto *menuKey = static_cast<Key *>(key(806.0f, 590.0f, "MENU", {}, [] { return false; }));
@@ -790,9 +840,18 @@ void Panel::build()
         };
     }
     frame(1322, 552, 1846, 646, "PATCH");
+    key(1352.0f, 590.0f, "BANK -", [this] {
+            bank = bank > 0 ? bank - 1 : (proc.programCount() - 1) / 8;
+            message("BANK " + juce::String(bank + 1));
+        }, [] { return false; });
     for (int i = 0; i < 8; i++)
-        key(1356.0f + 63.0f * (float)i, 590.0f, juce::String(i + 1), [this, i] { gotoProgram(bank * 8 + i); },
+        key(1404.0f + 52.0f * (float)i, 590.0f, juce::String(i + 1), [this, i] { gotoProgram(bank * 8 + i); },
             [this, i] { return proc.getCurrentProgram() == bank * 8 + i; });
+    add<BankLabel>(*this)->setBounds(1716, 555, 122, 16);
+    key(1820.0f, 590.0f, "BANK +", [this] {
+            bank = bank < (proc.programCount() - 1) / 8 ? bank + 1 : 0;
+            message("BANK " + juce::String(bank + 1));
+        }, [] { return false; });
 }
 
 /* ------------------------------------------------------------------------------- painting --- */

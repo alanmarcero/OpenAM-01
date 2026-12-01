@@ -3,7 +3,8 @@
 /* The editor: the SH-01A's controls on a 3U-high rack front with a backlit LCD, drawn at 1920 x 660 and scaled to the
  * window (drag the corner). The top row is the SH-01A's synth panel (LFO, VCO, SOURCE MIXER, VCF, VCA, ENV); the left
  * block its ribbons, BENDER, MOD, PORTAMENTO and TRANSPOSE; the bottom row the LCD, VALUE / TEMPO / TUNE, SEQUENCER,
- * ARPEGGIO, HOLD / LEGATO, KEY TRANSPOSE / REST, the assign mode, the chord voices and the patch keys 1-8.
+ * ARPEGGIO, HOLD / LEGATO, KEY TRANSPOSE / REST, the assign mode, the chord voices and the patch keys 1-8 between
+ * BANK - and BANK +. PREV and NEXT under the LCD step through every patch (held, they run on).
  *
  * The LCD shows the patch and the last control touched; a click on it lists every patch (and WRITE, IMPORT), the
  * wheel over it steps through them. MENU holds what the SH-01A keeps in its SYSTEM: NOISE MODE, LFO MODE, and
@@ -35,6 +36,7 @@ public:
     void writeDialog();
     void importPatches();
     void gotoProgram(int index);
+    void stepPatch(int d);                       /* PREV, NEXT: the next patch, across the banks and round */
     int bank = 0;                                /* the patch keys' bank (eight a bank) */
 
 private:
