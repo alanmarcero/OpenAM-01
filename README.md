@@ -34,6 +34,8 @@ swtdr34mz (its band-limited oscillator, OTA filter, oversampling, patch folder a
 - PREV and NEXT under the LCD step through every patch, across the banks and round from the last to 1-1; held, they
   run on. The wheel over the LCD and VALUE do the same. BANK - / BANK + and the keys 1-8 work as on the SH-01A, and a
   click on the LCD lists every patch.
+- MIDI program change picks a patch: 0-63 are 1-1 to 8-8, your own patches follow from 64. Bank select (CC 0 and 32)
+  reaches past 128. The new sound starts at the program change itself, so a note sent with it already plays it.
 
 ## Building
 

@@ -888,6 +888,11 @@ void Panel::paint(juce::Graphics &g)
 
 void Panel::timerCallback()
 {
+    const int cur = proc.getCurrentProgram();
+    if (cur != shownProgram) {                   /* (changed from outside: a program change, the host) */
+        shownProgram = cur;
+        bank = cur / 8;
+    }
     for (auto *l : live)
         l->poll();
     juce::String l0 = lcdLine(0), l1 = lcdLine(1);

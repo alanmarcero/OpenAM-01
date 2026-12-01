@@ -60,6 +60,7 @@ Am01Processor::Am01Processor()
     seqClear(seqLive);
     loadUserPrograms();
     applyProgram(FACTORY[0], true);
+    startTimerHz(30);
 }
 
 int Am01Processor::value(int p) const { return (int)std::lround(midiCc.valueFor(raw[p])); }
@@ -153,8 +154,8 @@ juce::File Am01Processor::patchFolder() { return pdlg::docsOrAppData().getChildF
 
 void Am01Processor::loadUserPrograms()
 {
-    userPrograms.clear();
-    userFiles.clear();
+    std::vector<Program> progs;
+    std::vector<juce::File> found;
     auto root = patchFolder();
     auto files = root.findChildFiles(juce::File::findFiles, true, "*.PRM;*.prm");
     files.sort();
@@ -165,10 +166,13 @@ void Am01Processor::loadUserPrograms()
         Program p;
         std::snprintf(p.name, NAME_LEN, "%s", nameOf(f, root).substring(0, NAME_LEN - 1).toRawUTF8());
         if (prmParse((const char *)mb.getData(), mb.getSize(), p)) {
-            userPrograms.push_back(p);
-            userFiles.push_back(f);
+            progs.push_back(p);
+            found.push_back(f);
         }
     }
+    juce::SpinLock::ScopedLockType lock(progLock);
+    userPrograms.swap(progs);
+    userFiles.swap(found);
 }
 
 void Am01Processor::rescanUser()
@@ -241,13 +245,53 @@ void Am01Processor::handleMidi(const juce::MidiMessage &m)
         engine.sustain(m.isSustainPedalOn());
     else if (m.isAllNotesOff() || m.isAllSoundOff())
         engine.allOff();
-    else if (m.isController() && m.getControllerNumber() == 1)
-        engine.modWheel((float)m.getControllerValue() / 127.0f);
+    else if (m.isProgramChange())
+        programChange(m.getProgramChangeNumber());
+    else if (m.isController()) {
+        switch (m.getControllerNumber()) {
+        case 0: bankMsb = m.getControllerValue(); break;
+        case 32: bankLsb = m.getControllerValue(); break;
+        case 1: engine.modWheel((float)m.getControllerValue() / 127.0f); break;
+        default: break;
+        }
+    }
+}
+
+void Am01Processor::programChange(int pc)
+{
+    const int index = (bankMsb * 128 + bankLsb) * 128 + pc;
+    Program p;
+    bool found = index < NFACTORY;
+    if (found)
+        p = FACTORY[index];
+    else {
+        juce::SpinLock::ScopedTryLockType lock(progLock);   /* (a user patch: only if the list is not being read in) */
+        found = lock.isLocked() && index - NFACTORY < (int)userPrograms.size();
+        if (found)
+            p = userPrograms[(size_t)(index - NFACTORY)];
+    }
+    if (!found)
+        return;
+    engine.setPatch(p);                          /* the sound from this sample on */
+    for (int i = 0; i < NPATCH; i++)
+        sent[i] = p.p[i];
+    pcProgram.store(index);
+    pcSeq.fetch_add(1);
+}
+
+void Am01Processor::timerCallback()
+{
+    const uint32_t seq = pcSeq.load();
+    const int index = pcProgram.exchange(-1);
+    if (index >= 0 && index < programCount())
+        setCurrentProgram(index);
+    pcDone.store(seq);
 }
 
 void Am01Processor::sendParams()
 {
-    for (int i = 0; i < NPARAM; i++) {
+    const bool pcWaiting = pcSeq.load() != pcDone.load();   /* (a program change the host has not caught up with) */
+    for (int i = pcWaiting ? NPATCH : 0; i < NPARAM; i++) {
         int v = value(i);
         if (v != sent[i]) {
             engine.setParam(i, v);

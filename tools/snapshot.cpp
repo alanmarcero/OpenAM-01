@@ -4,6 +4,7 @@
  *   - notes through processBlock, the state out and back in;
  *   - a MIDI CC mapping (as the Open plugins'): CC 74 on VCF FREQ moves the sound and not the host's parameter, and
  *     the mapping comes back with the state;
+ *   - a MIDI program change plays the new patch at once, and the host's program follows;
  *   - PREV and NEXT go round every patch and across the banks;
  *   - every fader dragged up with the left button moves its parameter.
  *   OpenAm01Shot out.png [scale] [program] */
@@ -66,6 +67,28 @@ int main(int argc, char **argv)
         proc.midiCc.assignCc("vcf_freq", -1);
         proc.setStateInformation(st.getData(), (int)st.getSize());
         check(proc.midiCc.assignment("vcf_freq") == 74, "the CC mapping comes back with the state");
+    }
+    {
+        /* a program change: the new patch plays at once (the notes in the same block), the host follows */
+        proc.setCurrentProgram(0);               /* 1-1: MONO */
+        block({});
+        juce::MidiBuffer m;
+        m.addEvent(juce::MidiMessage::programChange(1, 40), 0);   /* 6-1: POLY */
+        for (int n : {48, 52, 55, 59})
+            m.addEvent(juce::MidiMessage::noteOn(1, n, (juce::uint8)100), 1);
+        block(m);
+        check(proc.voicesNow.load() == 4, "a program change plays at once (6-1, POLY: four voices)");
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(200);
+        check(proc.getCurrentProgram() == 40 && proc.programName() == "6-1", "the host's program follows the program change");
+        juce::MidiBuffer off;
+        for (int n : {48, 52, 55, 59})
+            off.addEvent(juce::MidiMessage::noteOff(1, n), 0);
+        off.addEvent(juce::MidiMessage::controllerEvent(1, 0, 0), 1);
+        off.addEvent(juce::MidiMessage::controllerEvent(1, 32, 0), 2);
+        off.addEvent(juce::MidiMessage::programChange(1, 63), 3);
+        block(off);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(200);
+        check(proc.programName() == "8-8", "bank select 0 and program change 63: 8-8");
     }
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
     ed->setSize(Am01Panel::W, Am01Panel::H);

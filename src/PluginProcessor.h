@@ -7,7 +7,9 @@
  * .PRM files (or a zip of a BACKUP folder). MIDI CC mapping as in the Open plugins (src/suite/MidiCcMapping.h): a
  * right click on a control assigns a controller; it moves the sound, the host's parameter keeps its value and its
  * automation; the mappings belong to the instance and are saved with the project. The panel's buttons that act on
- * the engine (LOAD, REST, LEGATO, KEY TRANSPOSE) come through a small queue. */
+ * the engine (LOAD, REST, LEGATO, KEY TRANSPOSE) come through a small queue. A MIDI program change picks a patch (0-63
+ * the factory bank, the user's from 64; bank select CC 0 / 32 for more than 128): the sound changes at its sample, the
+ * host's program and the panel follow on the message thread. */
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <atomic>
@@ -15,7 +17,7 @@
 #include "Presets.h"
 #include "suite/MidiCcMapping.h"
 
-class Am01Processor : public juce::AudioProcessor
+class Am01Processor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     Am01Processor();
@@ -67,7 +69,7 @@ public:
     juce::String programName() const;
 
     /* the user's patches: .PRM files in Documents/OpenAM-01/Patches (and its folders), after the factory bank */
-    std::vector<am::Program> userPrograms;
+    std::vector<am::Program> userPrograms;          /* (swapped under progLock: a program change reads it on the audio thread) */
     std::vector<juce::File> userFiles;
     static juce::File patchFolder();
     void loadUserPrograms();
@@ -90,6 +92,11 @@ private:
     am::SeqData seqPending, seqLive;                 /* (live: the engine's sequence, for the project) */
     std::atomic<bool> seqPendingSet{false};
     std::atomic<int> keyTransPending{-100};
+    /* a program change from MIDI: the engine has it at once, the host's side (its program, the parameters) follows on
+     * the message thread; until then the patch's parameters are left to the engine */
+    std::atomic<int> pcProgram{-1};
+    std::atomic<uint32_t> pcSeq{0}, pcDone{0};
+    int bankMsb = 0, bankLsb = 0;
 
     struct Command {
         int c, v;
@@ -98,6 +105,8 @@ private:
     std::array<Command, 256> cmds;
 
     void sendParams();                               /* the values that changed, to the engine */
+    void programChange(int pc);                      /* (the audio thread) */
+    void timerCallback() override;                   /* (the message thread: a program change's host side) */
     void handleMidi(const juce::MidiMessage &m);
     void applyProgram(const am::Program &p, bool toHost);
     const am::Program &storedProgram() const;

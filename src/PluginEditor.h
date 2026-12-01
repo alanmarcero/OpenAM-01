@@ -77,7 +77,7 @@ private:
     juce::Image background;
     float backgroundScale = 0.0f;
     juce::Component *lcd = nullptr;
-    int shownParam = -1;
+    int shownParam = -1, shownProgram = -1;
     double shownAt = -10.0;
     juce::String msg, shownLines[2];
     juce::Component::SafePointer<juce::AlertWindow> dialog;
