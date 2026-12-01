@@ -7,9 +7,12 @@
  *   - a MIDI program change plays the new patch at once, and the host's program follows;
  *   - PREV and NEXT go round every patch and across the banks;
  *   - every fader dragged up with the left button moves its parameter.
- *   OpenAm01Shot out.png [scale] [program] */
+ *   OpenAm01Shot out.png [scale] [program] [lit]
+ * scale: the editor is W x H times scale (0.75: the default window). The picture is 1:1.
+ * lit: keys and LEDs lit, a touched control on the LCD. */
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "WindowSize.h"
 
 static int fails = 0;
 static void check(bool ok, const char *what)
@@ -21,9 +24,14 @@ static void check(bool ok, const char *what)
 int main(int argc, char **argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    /* the editor saves its size for the next window; the user's saved size comes back at the end */
+    const juce::File sizeFile = winsize::file("OpenAM-01");
+    const bool sizeSaved = sizeFile.existsAsFile();
+    const juce::String savedSize = sizeFile.loadFileAsString();
     juce::String out = argc > 1 ? argv[1] : "shot.png";
     float scale = argc > 2 ? (float)std::atof(argv[2]) : 1.0f;
     int prog = argc > 3 ? std::atoi(argv[3]) : 0;
+    const bool lit = argc > 4 && juce::String(argv[4]) == "lit";
     Am01Processor proc;
     proc.setCurrentProgram(prog);
     proc.uiScale = 1.0f;
@@ -91,7 +99,7 @@ int main(int argc, char **argv)
         check(proc.programName() == "8-8", "bank select 0 and program change 63: 8-8");
     }
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
-    ed->setSize(Am01Panel::W, Am01Panel::H);
+    ed->setSize((int)std::lround(Am01Panel::W * scale), (int)std::lround(Am01Panel::H * scale));
     if (auto *panel = dynamic_cast<Am01Panel *>(ed->getChildComponent(0))) {
         const int last = proc.programCount() - 1;
         proc.setCurrentProgram(0);
@@ -104,6 +112,17 @@ int main(int argc, char **argv)
         check(proc.getProgramName(proc.getCurrentProgram()) == "2-1" && panel->bank == 1, "NEXT goes on into the next bank");
         proc.setCurrentProgram(prog);
         panel->bank = prog / 8;
+        if (lit) {
+            /* cache the slow background first: a touched control leaves the LCD soon */
+            ed->createComponentSnapshot(ed->getLocalBounds());
+            proc.setValue(am::P_ARP, am::ARP_UP);
+            proc.setValue(am::P_ARP_RANGE, 1);
+            proc.setValue(am::P_HOLD, 1);
+            proc.setValue(am::P_ASSIGN, am::AS_POLY);
+            proc.setValue(am::P_CHORD2, 1);
+            proc.lfoNow = 1.0f;                  /* (the LFO's top; no block runs after this) */
+            panel->touch(am::P_VCF_FREQ);
+        }
     }
     auto parts = [&ed] {
         std::vector<juce::Component *> v;
@@ -115,7 +134,7 @@ int main(int argc, char **argv)
     for (auto *k : parts())
         if (auto *lv = dynamic_cast<Am01Panel::Live *>(k))
             lv->poll();
-    auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, scale);
+    auto img = ed->createComponentSnapshot(ed->getLocalBounds());
     juce::File f = juce::File::getCurrentWorkingDirectory().getChildFile(out);
     f.deleteFile();
     {
@@ -157,6 +176,10 @@ int main(int argc, char **argv)
         check(n == 19 && moved == n, "every fader moves its parameter");
     }
     ed.reset();
+    if (sizeSaved)
+        sizeFile.replaceWithText(savedSize);
+    else
+        sizeFile.deleteFile();
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;
 }

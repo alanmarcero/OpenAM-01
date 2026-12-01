@@ -875,7 +875,7 @@ void Panel::paintBackground(juce::Graphics &g, float sc)
 
 void Panel::paint(juce::Graphics &g)
 {
-    float sc = g.getInternalContext().getPhysicalPixelScaleFactor() * std::sqrt(std::abs(getTransform().getDeterminant()));
+    float sc = g.getInternalContext().getPhysicalPixelScaleFactor();   /* (it includes the panel's transform) */
     if (background.isNull() || std::abs(sc - backgroundScale) > 0.01f) {
         backgroundScale = sc;
         background = juce::Image(juce::Image::RGB, juce::jmax(1, (int)std::ceil(W * sc)), juce::jmax(1, (int)std::ceil(H * sc)), true);

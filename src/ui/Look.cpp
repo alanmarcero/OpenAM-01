@@ -2,6 +2,7 @@
  * Copyright (C) 2026 swtdr34mz (FAKE5), AM-01 changes Alan Marcero */
 #include "Look.h"
 #include "BinaryData.h"
+#include "LcdFont.h"
 #include <map>
 
 namespace amui
@@ -613,6 +614,58 @@ void drawSwitch(juce::Graphics &g, juce::Rectangle<float> r, int n, int pos)
         g.drawLine(h.getX() + 4.0f, y + (float)i * 4.0f, h.getRight() - 4.0f, y + (float)i * 4.0f, 1.0f);
 }
 
+void drawDotMatrix(juce::Graphics &g, juce::Rectangle<float> r, const juce::StringArray &lines, int cols, juce::Colour lit,
+                   juce::Colour unlit)
+{
+    using namespace juce;
+    /* square dots: a character five across and a dot apart, the lines a dot and a half apart; the pitch and the
+     * origin in whole pixels, so every dot comes out the same at any scale */
+    const int cell = lcdfont::COLS + 1, dotCols = cols * cell - 1, dotRows = lines.size() * lcdfont::ROWS;
+    const float sc = g.getInternalContext().getPhysicalPixelScaleFactor(), gapDots = 1.5f;
+    const float tallDots = (float)dotRows + gapDots * (float)(lines.size() - 1);
+    const float fit = jmin(r.getWidth() / (float)dotCols, r.getHeight() / tallDots);
+    const float pitch = jmax(1.0f, std::floor(fit * sc)) / sc, lineGap = std::round(pitch * gapDots * sc) / sc;
+    const float width = pitch * (float)dotCols, height = pitch * (float)dotRows + lineGap * (float)(lines.size() - 1);
+    const float x0 = std::round((r.getCentreX() - width * 0.5f) * sc) / sc;
+    const float y0 = std::round((r.getCentreY() - height * 0.5f) * sc) / sc;
+    const float dot = pitch * 0.86f, corner = dot * 0.2f;
+
+    std::vector<const uint8_t *> glyphs;
+    for (auto &line : lines) {
+        auto padded = line.paddedRight(' ', cols);
+        for (int c = 0; c < cols; c++)
+            glyphs.push_back(lcdfont::glyph((uint32_t)padded[c]));
+    }
+
+    /* (round corners only on the lit dots: on the faint ones they would not show, and they are slow to fill) */
+    Path ghost, shade, ink;
+    for (int y = 0; y < dotRows; y++) {
+        const float top = y0 + (float)y * pitch + (float)(y / lcdfont::ROWS) * lineGap;
+        for (int x = 0; x < dotCols; x++) {
+            if (x % cell == lcdfont::COLS)
+                continue;
+            const uint8_t *glyph = glyphs[(size_t)((y / lcdfont::ROWS) * cols + x / cell)];
+            const bool on = (glyph[y % lcdfont::ROWS] >> (lcdfont::COLS - 1 - x % cell)) & 1;
+            const Rectangle<float> square(x0 + (float)x * pitch, top, dot, dot);
+            if (!on) {
+                ghost.addRectangle(square);
+                continue;
+            }
+            shade.addRectangle(square);
+            ink.addRoundedRectangle(square, corner);
+        }
+    }
+
+    /* the crystal sits above the backlight: the lit dots cast a soft shadow on it, down and to the right */
+    g.setColour(unlit);
+    g.fillPath(ghost);
+    g.setColour(lit.withMultipliedAlpha(0.12f));
+    g.fillPath(shade, AffineTransform::translation(pitch * 0.2f, pitch * 0.25f));
+    g.fillPath(shade, AffineTransform::translation(pitch * 0.4f, pitch * 0.45f));
+    g.setColour(lit);
+    g.fillPath(ink);
+}
+
 void drawLcd(juce::Graphics &g, juce::Rectangle<float> r, const juce::String &line1, const juce::String &line2)
 {
     using namespace juce;
@@ -624,25 +677,9 @@ void drawLcd(juce::Graphics &g, juce::Rectangle<float> r, const juce::String &li
     ColourGradient glow(col::lcdBack.brighter(0.18f), r.getCentreX(), r.getCentreY(), col::lcdBack.darker(0.25f), r.getX(), r.getY(), true);
     g.setGradientFill(glow);
     g.fillRoundedRectangle(r, 3.0f);
-    /* the characters' cells, faintly there when not lit, as on a real LCD */
-    const int cols = 20;
-    const float cw = (r.getWidth() - 16.0f) / (float)cols, lh = (r.getHeight() - 12.0f) / 2.0f;
-    g.setColour(col::lcdInk.withAlpha(0.06f));
-    for (int row = 0; row < 2; row++)
-        for (int c = 0; c < cols; c++)
-            g.fillRect(Rectangle<float>(r.getX() + 8.0f + (float)c * cw + 1.0f, r.getY() + 6.0f + (float)row * lh + 2.0f, cw - 2.0f, lh - 4.0f));
-    auto f = font(Face::mono, lh * 0.82f);
-    for (int row = 0; row < 2; row++) {
-        auto t = (row ? line2 : line1).substring(0, cols);
-        for (int c = 0; c < t.length(); c++) {
-            auto cell = Rectangle<float>(r.getX() + 8.0f + (float)c * cw, r.getY() + 6.0f + (float)row * lh, cw, lh);
-            g.setFont(f);
-            g.setColour(col::lcdInk.withAlpha(0.18f));      /* (the letters' faint shadow on the backlight) */
-            g.drawText(String::charToString(t[c]), cell.translated(0.8f, 0.9f), Justification::centred, false);
-            g.setColour(col::lcdInk);
-            g.drawText(String::charToString(t[c]), cell, Justification::centred, false);
-        }
-    }
+    /* 358 wide: the 119 dots three units apart, whole pixels at 1x, 2x and 3x */
+    drawDotMatrix(g, r.withSizeKeepingCentre(358.0f, r.getHeight()), StringArray(line1, line2), 20, col::lcdInk,
+                  col::lcdInk.withAlpha(0.07f));
     /* the glass: a soft reflection across its top */
     g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.16f), r.getX(), r.getY(), Colours::transparentWhite, r.getX(), r.getY() + r.getHeight() * 0.45f, false));
     g.fillRoundedRectangle(r.reduced(1.0f), 3.0f);

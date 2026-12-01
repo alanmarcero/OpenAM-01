@@ -68,6 +68,10 @@ void drawSliderSlot(juce::Graphics &, juce::Rectangle<float> track);
 void drawSliderCap(juce::Graphics &, juce::Rectangle<float> track, float pos);
 /* a slide switch of n positions (pos 0 the bottom) */
 void drawSwitch(juce::Graphics &, juce::Rectangle<float> r, int n, int pos);
+/* lines of cols characters in LcdFont.h's dots, as large as fits r in whole pixels and centred: the lit dots with their
+ * soft shadow, the unlit ones in their own colour (an LCD's ghost grid) */
+void drawDotMatrix(juce::Graphics &, juce::Rectangle<float> r, const juce::StringArray &lines, int cols, juce::Colour lit,
+                   juce::Colour unlit);
 /* the backlit LCD: two lines of twenty characters */
 void drawLcd(juce::Graphics &, juce::Rectangle<float> r, const juce::String &line1, const juce::String &line2);
 /* a ribbon: a touch strip, where it is held lit (v 0..1; centre: a mark in its middle, the pitch ribbon's) */
