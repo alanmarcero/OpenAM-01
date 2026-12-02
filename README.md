@@ -31,6 +31,7 @@ swtdr34mz (its band-limited oscillator, OTA filter, oversampling, patch folder a
   REST, LEGATO; PLAY). Both follow the DAW's tempo with HOST SYNC on, else TEMPO.
 - MIDI CC mapping as in the Open plugins: right-click any control and pick a controller. It moves the sound without
   touching the host's automation, and the mapping is saved with the project.
+- PANEL COLOUR in MENU: grey, red or blue, the colours the SH-01A was sold in. The choice applies to every instance.
 
 ## Patches
 

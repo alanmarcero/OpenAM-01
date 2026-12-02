@@ -3,6 +3,14 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.3.0
+- The panel's lower half is easier to read: ASSIGN and CHORD VOICE have their own section at the top right, the
+  patch keys 1-8 sit over the keys that select patches on the SH-01A (1 over LOAD to 7 over KEY TRANSPOSE), BANK
+  shows 01 to 08, and PREV and NEXT sit by the LCD. VOLUME sits next to TEMPO.
+- PANEL COLOUR in MENU: grey, red or blue, as the SH-01A was sold.
+- The LCD has glass and amber dots. The ears are the face's own metal. The pulse and envelope symbols match the
+  SH-01A's.
+
 ## 0.2.0
 A new panel, drawn after the SH-01A itself: its olive face across the rack, the ruled section titles, striped
 slider caps on shared scales, smooth black knobs, silver keys with red LEDs, the square-dot logo, the ribbons with
