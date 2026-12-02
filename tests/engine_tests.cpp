@@ -142,6 +142,94 @@ int main(int argc, char **argv)
         CHECK(many == MAXV, "POLY (24 VOICES): 28 keys sound %d voices", many);
     }
 
+    /* variable unison (2-24 voices), unison detune, and poly unison */
+    {
+        auto renderSig = [](int voices, int detune) {
+            Engine e;
+            e.prepare(48000.0);
+            e.setPatch(patchWith({{P_ASSIGN, AS_UNISON}}));
+            e.setParam(P_UNISON_VOICES, voices);
+            e.setParam(P_UNISON_DETUNE, detune);
+            e.noteOn(60);
+            std::vector<float> L(4800), R(4800);
+            e.render(L.data(), R.data(), (int)L.size());
+            return L;
+        };
+        auto dry = renderSig(8, 0), wide = renderSig(8, 50);
+        float maxDiff = 0.0f;
+        for (size_t i = 0; i < dry.size(); i++)
+            maxDiff = std::max(maxDiff, std::fabs(dry[i] - wide[i]));
+        CHECK(maxDiff > 0.05f, "UNISON detune 0 vs 50 ct has no effect (diff %.4f)", maxDiff);
+
+        Engine e;
+        e.prepare(48000.0);
+        e.setPatch(patchWith({{P_ASSIGN, AS_UNISON}}));
+        for (int u : {2, 7, 24}) {
+            e.setParam(P_UNISON_VOICES, u);
+            e.noteOn(48);
+            Stats s = play(e, 48000.0f, 0.1f);
+            CHECK(e.voicesSounding() == u && !s.nan && s.peak < 1.6f && s.rms > 0.01f,
+                  "MONO UNISON %d voices: sounding %d peak %.2f rms %.4f", u, e.voicesSounding(), s.peak, s.rms);
+            e.noteOff(48);
+            play(e, 48000.0f, 1.0f);
+            CHECK(e.voicesSounding() == 0, "MONO UNISON %d voices: hangs after release", u);
+        }
+
+        /* live change of unison voices while a mono note is held */
+        e.setParam(P_UNISON_VOICES, 4);
+        e.noteOn(60);
+        play(e, 48000.0f, 0.05f);
+        e.setParam(P_UNISON_VOICES, 16);
+        play(e, 48000.0f, 0.05f);
+        CHECK(e.voicesSounding() == 16, "MONO UNISON live increase to 16: %d sounding", e.voicesSounding());
+        e.setParam(P_UNISON_VOICES, 3);
+        play(e, 48000.0f, 1.0f);
+        CHECK(e.voicesSounding() == 3, "MONO UNISON live decrease to 3: %d sounding", e.voicesSounding());
+        e.noteOff(60);
+        play(e, 48000.0f, 1.0f);
+        CHECK(e.voicesSounding() == 0, "MONO UNISON after live change: hangs");
+
+        /* poly unison: chords, stealing at 24 voices, HOLD, and POLY VOICES cap */
+        e.setParam(P_UNISON_POLY, 1);
+        e.setParam(P_UNISON_VOICES, 4);
+        e.noteOn(60);
+        e.noteOn(64);
+        e.noteOn(67);
+        Stats chord = play(e, 48000.0f, 0.1f);
+        CHECK(e.voicesSounding() == 12 && !chord.nan && chord.peak < 1.6f, "POLY UNISON 3x4: %d voices", e.voicesSounding());
+        e.noteOff(64);
+        play(e, 48000.0f, 1.0f);
+        CHECK(e.voicesSounding() == 8, "POLY UNISON release 1 of 3 notes: %d voices", e.voicesSounding());
+        e.noteOff(60);
+        e.noteOff(67);
+        play(e, 48000.0f, 1.0f);
+        CHECK(e.voicesSounding() == 0, "POLY UNISON release all: %d voices hang", e.voicesSounding());
+
+        e.setParam(P_UNISON_VOICES, 24);
+        for (int n : {48, 52, 55, 59, 62})
+            e.noteOn(n);
+        Stats big = play(e, 48000.0f, 0.1f);
+        CHECK(e.voicesSounding() == VOICE_POOL && !big.nan && big.peak < 1.6f,
+              "POLY UNISON 5x24 steal: %d voices peak %.2f", e.voicesSounding(), big.peak);
+        for (int n : {48, 52, 55, 59, 62})
+            e.noteOff(n);
+        play(e, 48000.0f, 1.0f);
+        CHECK(e.voicesSounding() == 0, "POLY UNISON 24v release all: %d voices hang", e.voicesSounding());
+
+        e.setParam(P_VOICES, 0);                 /* 4-note cap with 4 unison voices = 16 voices max */
+        e.setParam(P_UNISON_VOICES, 4);
+        e.setParam(P_HOLD, 1);
+        for (int n : {48, 52, 55, 59, 62, 64}) {
+            e.noteOn(n);
+            e.noteOff(n);
+        }
+        play(e, 48000.0f, 0.1f);
+        CHECK(e.voicesSounding() == 16, "POLY UNISON 4-note cap + HOLD: %d voices", e.voicesSounding());
+        e.setParam(P_HOLD, 0);
+        play(e, 48000.0f, 1.0f);
+        CHECK(e.voicesSounding() == 0, "POLY UNISON HOLD off: %d voices hang", e.voicesSounding());
+    }
+
     /* MONO: the last key sounds, and letting it go goes back to the one still held */
     {
         Engine e;

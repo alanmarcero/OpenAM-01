@@ -22,7 +22,7 @@
 
 namespace am
 {
-constexpr int MAXV = 24, CH = 16, NKEYS = 32, UNISON_N = 4;
+constexpr int MAXV = 24, VOICE_POOL = 96, CH = 16, NKEYS = 32, UNISON_N = 4;
 
 class Engine
 {
@@ -71,7 +71,8 @@ private:
         bool gate = false, used = false;
         float pitch = 60.0f, target = 60.0f;         /* the VCO's note now, where portamento takes it */
         float glide = 0.0f;                          /* portamento's coefficient a chunk (0: there at once) */
-        float det = 0.0f;                            /* cents: UNISON's spread, the voice's own */
+        float detPos = 0.0f;                         /* -1..1: UNISON's normalised spread (scaled by P_UNISON_DETUNE) */
+        float gain = 1.0f;                           /* per-voice level scaling (unison stacks) */
         float ph = 0.0f, sub = 1.0f;                 /* the VCO's phase, the sub's level */
         int subN = 0;                                /* the sub's count of VCO cycles (the two-octave ones) */
         BlRing ring;
@@ -83,6 +84,7 @@ private:
         bool smOk = false;
         float fade = 1.0f;                           /* (taken while it sounds: out quickly, then the new note) */
         int pendNote = -1, pendKey = -1;
+        float pendDetPos = 0.0f, pendGain = 1.0f;
         bool pendGlide = false;
         float drift = 0.0f, driftTo = 0.0f, own = 0.0f, pinkA = 0.0f, pinkB = 0.0f;
         int driftN = 0;
@@ -92,7 +94,7 @@ private:
     enum { ES_IDLE, ES_ATT, ES_DEC, ES_SUS, ES_REL };
 
     int16_t P[NPARAM] = {};
-    Voice V[MAXV];
+    Voice V[VOICE_POOL];
     float sr = 44100.0f;
     const float *tab = nullptr;
     uint32_t ageN = 0, lfoSeed = 0x9E3779B9u;
@@ -129,17 +131,18 @@ private:
     float dcL = 0, dcR = 0, dcxL = 0, dcxR = 0, dcK = 0.999f;
 
     /* what the keys do: the MIDI keys, or the line's single note */
+    bool isPoly() const { return P[P_ASSIGN] == AS_POLY || (P[P_ASSIGN] == AS_UNISON && P[P_UNISON_POLY] != 0); }
     void keyDown(int note);
     void keyUp(int note);
-    void monoTo(int note, bool legato);              /* MONO, UNISON, CHORD: the stack to this note (-1: off) */
+    void monoTo(int note, bool legato, bool allowRetrig = true); /* MONO, UNISON (mono), CHORD: the stack (-1: off) */
     void polyOn(int key, int note);
     void polyOff(int key);
     /* cont: the voice goes on legato (no new attack, unless GATE+TRIG); glide: portamento from where it was */
-    void startVoice(Voice &v, int key, int note, float det, bool cont, bool glide);
+    void startVoice(Voice &v, int key, int note, float detPos, float gain, bool cont, bool glide, bool allowRetrig = true);
     void retrigger(Voice &v);
     void release(Voice &v);
-    int freeVoice(int note);
-    int stackNotes(int note, int *notes, float *dets) const;
+    int pickPolyVoices(int key, int note, int count, int limit, int *out);
+    int stackNotes(int note, int *notes, float *detPos) const;
     void lineTo(int note);                           /* the arpeggio's or sequencer's note now (-1: none) */
     bool arpActive() const { return P[P_ARP] != ARP_OFF && !P[P_SEQ_PLAY] && (arpN >= 2 || (arpLatched && arpN > 0)); }
     void arpRebuild();

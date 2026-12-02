@@ -577,6 +577,8 @@ juce::String Panel::lcdLine(int row, bool pointedAt) const
     juce::String right;
     if (proc.value(P_ASSIGN) == AS_POLY)
         right = juce::String(POLY_VOICES[proc.value(P_VOICES)]) + " VOICES";
+    if (proc.value(P_ASSIGN) == AS_UNISON)
+        right = juce::String(proc.value(P_UNISON_VOICES)) + (proc.value(P_UNISON_POLY) ? "V POLY" : "V MONO");
     const int kt = proc.keyTransNow.load();
     if (kt != 0)
         right = (kt > 0 ? "KEY+" : "KEY") + juce::String(kt);
@@ -1122,11 +1124,25 @@ void Panel::build()
            P_ARP_SCALE);
     group("ARP", 21.66f, 21.12f - keyHalf, 22.2f + keyHalf, 11.66f);
 
-    /* ---- TEMPO and VOLUME, in ASSIGN's key columns ---- */
-    pot(proc.param(P_TEMPO), P_TEMPO, assignX + 1.08f, 9.61f, 1.15f);
-    text("TEMPO", assignX + 1.08f, 10.77f);
-    pot(proc.apvts.getParameter("volume"), -1, chordX, 9.61f, 1.15f);
-    text("VOLUME", chordX, 10.77f);
+    /* ---- UNISON: poly unison key, voice count (2-24), detune (0-50 ct) ---- */
+    const float uniX0 = 23.45f - keyHalf, uniX1 = 26.22f + 0.45f, uniMid = (uniX0 + uniX1) * 0.5f;
+    mapped(key(23.45f, 8.4f, "", [toggle] { toggle(P_UNISON_POLY); }, is(P_UNISON_POLY, 1)), P_UNISON_POLY);
+    text("POLY", 23.45f, 8.88f, LABEL, 1.1f);
+    pot(proc.param(P_UNISON_VOICES), P_UNISON_VOICES, 24.82f, 8.15f, 0.82f);
+    text("VOICES", 24.82f, 8.88f, LABEL, 1.3f);
+    pot(proc.param(P_UNISON_DETUNE), P_UNISON_DETUNE, 26.22f, 8.15f, 0.82f);
+    text("DETUNE", 26.22f, 8.88f, LABEL, 1.3f);
+    ink(uniX0, 9.1f, uniX1, 9.1f);
+    ink(uniX0, 9.02f, uniX0, 9.1f);
+    ink(uniX1, 9.02f, uniX1, 9.1f);
+    ink(uniMid, 9.1f, uniMid, 9.17f);
+    text("UNISON", uniMid, 9.35f, GROUP, 2.0f);
+
+    /* ---- TEMPO and VOLUME, below UNISON ---- */
+    pot(proc.param(P_TEMPO), P_TEMPO, 23.9f, 10.48f, 1.0f);
+    text("TEMPO", 23.9f, 11.43f);
+    pot(proc.apvts.getParameter("volume"), -1, 25.85f, 10.48f, 1.0f);
+    text("VOLUME", 25.85f, 11.43f);
 }
 
 /* ------------------------------------------------------------------------------- painting --- */

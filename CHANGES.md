@@ -3,6 +3,13 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.4.0
+- Variable unison voice count from 2 to 24 voices (VOICES knob in the new UNISON panel section; defaults to 4).
+- Adjustable unison detune from 0 to 50 cents (DETUNE knob; defaults to 11 cents, updates live while notes are held).
+- Poly unison mode (POLY key in UNISON): play chords with full unison voice stacks per note (up to 96 pooled voices,
+  respecting POLY VOICES and HOLD/sustain), while keeping mono unison as the default.
+- The LCD shows the active unison voice count and MONO/POLY mode at rest when ASSIGN is UNISON.
+
 ## 0.3.0
 - The panel's lower half is easier to read: ASSIGN and CHORD VOICE have their own section at the top right, the
   patch keys 1-8 sit over the keys that select patches on the SH-01A (1 over LOAD to 7 over KEY TRANSPOSE), BANK

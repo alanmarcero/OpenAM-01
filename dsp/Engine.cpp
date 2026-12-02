@@ -63,8 +63,15 @@ namespace
 enum { K_STACK = 1000 };                     /* the key of the stack: MONO, UNISON, CHORD and the line */
 enum { SM_INC, SM_PW, SM_GP, SM_GS, SM_GB, SM_GN, SM_CUT, SM_RES, NSM };
 constexpr float VOICE_GAIN = 0.4f;           /* a sawtooth through the open filter about -14 dB */
-const float UNISON_DET[UNISON_N] = {-11.0f, 4.0f, -4.0f, 11.0f};   /* cents */
 const float STEPS_PER_BEAT[NSCALE] = {1, 2, 3, 4, 6, 8};
+
+inline float unisonPos(int j, int n) { return n > 1 ? 2.0f * (float)j / (float)(n - 1) - 1.0f : 0.0f; }
+inline float unisonGain(int n, bool poly)
+{
+    if (n <= 1)
+        return 1.0f;
+    return minf(1.0f, (poly ? 1.41421356f : 2.0f) / std::sqrt((float)n));
+}
 
 inline float unit(int v) { return (float)v * (1.0f / 255.0f); }
 /* the sliders' times: soft at the bottom, as the SH-101's (A 1.5 ms to 5 s, D and R 2 ms to 10 s) */
@@ -98,7 +105,7 @@ Engine::Engine()
         P[i] = (int16_t)PARAMS[i].def;
     tab = blepTables();
     uint32_t s = 0x51F15EEDu;
-    for (int i = 0; i < MAXV; i++) {
+    for (int i = 0; i < VOICE_POOL; i++) {
         V[i].seed = 0x1234567u + 7919u * (uint32_t)i;
         V[i].own = rndF(s) * 1.5f;               /* each voice a hair sharp or flat, for good */
         V[i].ph = 0.5f + 0.5f * rndF(s);
@@ -140,7 +147,15 @@ void Engine::setParam(int p, int v)
     if (P[p] == old)
         return;
     switch (p) {
-    case P_ASSIGN: allOff(); break;
+    case P_ASSIGN:
+    case P_UNISON_POLY: allOff(); break;
+    case P_UNISON_VOICES:
+        if (P[P_ASSIGN] == AS_UNISON && !P[P_UNISON_POLY]) {
+            const int active = lineNote >= 0 ? lineNote : (nKeys > 0 ? keys[nKeys - 1] : -1);
+            if (active >= 0)
+                monoTo(active, true, false);
+        }
+        break;
     case P_ARP:
         arpRunning = arpLatched = false;
         arpN = 0;
@@ -216,10 +231,11 @@ void Engine::keyDown(int note)
             lineTo(note);                        /* one key: played as it is */
         return;
     }
-    if (P[P_ASSIGN] == AS_POLY)
+    if (isPoly()) {
         polyOn(note, note);
-    else
-        monoTo(note, wasHeld);
+        return;
+    }
+    monoTo(note, wasHeld);
 }
 
 void Engine::keyUp(int note)
@@ -251,55 +267,59 @@ void Engine::keyUp(int note)
         holdKeys[note] = true;
         return;
     }
-    if (P[P_ASSIGN] == AS_POLY)
+    if (isPoly()) {
         polyOff(note);
-    else
-        monoTo(nKeys > 0 ? keys[nKeys - 1] : -1, true);
+        return;
+    }
+    monoTo(nKeys > 0 ? keys[nKeys - 1] : -1, true);
 }
 
-int Engine::stackNotes(int note, int *notes, float *dets) const
+int Engine::stackNotes(int note, int *notes, float *detPos) const
 {
     switch (P[P_ASSIGN]) {
-    case AS_UNISON:
-        for (int j = 0; j < UNISON_N; j++) {
+    case AS_UNISON: {
+        const int n = P[P_UNISON_VOICES];
+        for (int j = 0; j < n; j++) {
             notes[j] = note;
-            dets[j] = UNISON_DET[j];
+            detPos[j] = unisonPos(j, n);
         }
-        return UNISON_N;
+        return n;
+    }
     case AS_CHORD: {
         int n = 0;
         notes[n] = note;                         /* voice 1: always the key */
-        dets[n++] = 0.0f;
+        detPos[n++] = 0.0f;
         for (int k = 0; k < 3; k++)
             if (P[P_CHORD2 + 2 * k]) {
                 notes[n] = std::min(127, std::max(0, note + P[P_SHIFT2 + 2 * k]));
-                dets[n++] = 0.0f;
+                detPos[n++] = 0.0f;
             }
         return n;
     }
     default:
         notes[0] = note;
-        dets[0] = 0.0f;
+        detPos[0] = 0.0f;
         return 1;
     }
 }
 
-void Engine::monoTo(int note, bool legato)
+void Engine::monoTo(int note, bool legato, bool allowRetrig)
 {
-    int notes[UNISON_N];
-    float dets[UNISON_N];
-    int n = note < 0 ? 0 : stackNotes(note, notes, dets);
-    int pm = P[P_PORTA_MODE];
-    for (int j = 0; j < UNISON_N; j++) {
+    int notes[MAXV];
+    float detPos[MAXV];
+    const int n = note < 0 ? 0 : stackNotes(note, notes, detPos);
+    const float gain = P[P_ASSIGN] == AS_UNISON ? unisonGain(n, false) : 1.0f;
+    const int pm = P[P_PORTA_MODE];
+    for (int j = 0; j < MAXV; j++) {
         Voice &v = V[j];
-        bool mine = v.key == K_STACK && v.gate;
+        const bool mine = v.key == K_STACK && v.gate;
         if (j >= n) {
             if (mine)
                 release(v);
             continue;
         }
-        bool cont = legato && mine;
-        startVoice(v, K_STACK, notes[j], dets[j], cont, pm == PM_ON || (pm == PM_AUTO && cont));
+        const bool cont = legato && mine;
+        startVoice(v, K_STACK, notes[j], detPos[j], gain, cont, pm == PM_ON || (pm == PM_AUTO && cont), allowRetrig);
     }
     if (note >= 0)
         lastPitch = (float)note;
@@ -307,23 +327,36 @@ void Engine::monoTo(int note, bool legato)
 
 void Engine::polyOn(int key, int note)
 {
-    int i = freeVoice(note);
-    if (i < 0)
+    const bool polyUni = P[P_ASSIGN] == AS_UNISON && P[P_UNISON_POLY] != 0;
+    const int count = polyUni ? P[P_UNISON_VOICES] : 1;
+    const int maxNotes = std::max(1, std::min(POLY_VOICES[P[P_VOICES]], VOICE_POOL / count));
+    const int limit = maxNotes * count;
+    int chosen[MAXV];
+    const int got = pickPolyVoices(key, note, count, limit, chosen);
+    if (got <= 0)
         return;
-    Voice &v = V[i];
-    int pm = P[P_PORTA_MODE];
-    bool glide = pm == PM_ON || (pm == PM_AUTO && nKeys > 1);
-    if (v.stage != ES_IDLE && v.level > 0.001f && v.key != key && v.note != note) {
-        v.pendNote = note;                       /* taken while it sounds: out in 4.5 ms, then this note */
-        v.pendKey = key;
-        v.pendGlide = glide;
-        v.gate = false;
-        v.age = ++ageN;
-        if (v.fade >= 1.0f)
-            v.fade = 0.9999f;
-        return;
+    const int pm = P[P_PORTA_MODE];
+    const bool glide = pm == PM_ON || (pm == PM_AUTO && nKeys > 1);
+    const float gain = unisonGain(got, true);
+    const uint32_t noteAge = ++ageN;
+    for (int j = 0; j < got; j++) {
+        Voice &v = V[chosen[j]];
+        const float detPos = unisonPos(j, got);
+        if (v.stage != ES_IDLE && v.level > 0.001f && v.key != key && v.note != note) {
+            v.pendNote = note;                   /* taken while it sounds: out in 4.5 ms, then this note */
+            v.pendKey = key;
+            v.pendDetPos = detPos;
+            v.pendGain = gain;
+            v.pendGlide = glide;
+            v.gate = false;
+            v.age = noteAge;
+            if (v.fade >= 1.0f)
+                v.fade = 0.9999f;
+            continue;
+        }
+        startVoice(v, key, note, detPos, gain, false, glide);
+        v.age = noteAge;
     }
-    startVoice(v, key, note, 0.0f, false, glide);
     lastPitch = (float)note;
 }
 
@@ -337,58 +370,87 @@ void Engine::polyOff(int key)
     }
 }
 
-int Engine::freeVoice(int note)
+int Engine::pickPolyVoices(int key, int note, int count, int limit, int *out)
 {
-    /* a free one (the one that last played this note, else the longest silent), else the oldest let go, else the
-     * oldest; never the stack's while the line plays on it */
-    const int n = POLY_VOICES[P[P_VOICES]];
-    int best = -1;
-    uint32_t bestAge = 0xFFFFFFFFu;
-    for (int i = 0; i < n; i++) {
-        Voice &v = V[i];
-        bool idle = v.stage == ES_IDLE && !v.gate && v.pendNote < 0;
-        if (idle && v.note == note && v.used)
-            return i;
-        if (idle && v.age < bestAge) {
-            best = i;
-            bestAge = v.age;
-        }
-    }
-    for (int pass = 0; pass < 2 && best < 0; pass++) {
-        bestAge = 0xFFFFFFFFu;
-        for (int i = 0; i < n; i++) {
+    /* collect count voices in [0, limit): same key already active, idle (preferring last note), oldest releasing,
+     * then steal the oldest gated note as a group; never the stack's while the line plays on it */
+    bool picked[VOICE_POOL] = {};
+    int found = 0;
+    auto take = [&](int idx) {
+        picked[idx] = true;
+        out[found++] = idx;
+    };
+    auto ownerOf = [](const Voice &v) { return v.pendNote >= 0 ? v.pendKey : v.key; };
+    auto takeKey = [&](int targetKey, bool activeOnly) {
+        for (int i = 0; i < VOICE_POOL; i++) {
             Voice &v = V[i];
-            if ((v.key == K_STACK && v.gate) || (pass == 0 && v.gate))
+            if (picked[i] || ownerOf(v) != targetKey)
                 continue;
-            if (v.age < bestAge) {
-                best = i;
-                bestAge = v.age;
+            if (activeOnly && !v.gate && v.pendNote < 0)
+                continue;
+            if (i < limit && found < count) {
+                take(i);
+                continue;
             }
+            if (v.pendKey == targetKey)
+                v.pendNote = v.pendKey = -1;
+            if (v.key == targetKey && v.gate)
+                release(v);
         }
+    };
+    auto oldest = [&](auto pred) {
+        int best = -1;
+        uint32_t bestAge = 0xFFFFFFFFu;
+        for (int i = 0; i < limit; i++)
+            if (!picked[i] && pred(V[i]) && V[i].age < bestAge) {
+                best = i;
+                bestAge = V[i].age;
+            }
+        return best;
+    };
+    takeKey(key, true);
+    for (int i = 0; i < limit && found < count; i++) {
+        const Voice &v = V[i];
+        if (!picked[i] && v.stage == ES_IDLE && !v.gate && v.pendNote < 0 && v.note == note && v.used)
+            take(i);
     }
-    return best;
+    while (found < count) {
+        const int best = oldest([](const Voice &v) { return v.stage == ES_IDLE && !v.gate && v.pendNote < 0; });
+        if (best < 0)
+            break;
+        take(best);
+    }
+    while (found < count) {
+        const int best = oldest([](const Voice &v) { return !v.gate && v.pendNote < 0 && v.key != K_STACK; });
+        if (best < 0)
+            break;
+        take(best);
+    }
+    while (found < count) {
+        const int victim = oldest([](const Voice &v) { return !(v.key == K_STACK && v.gate); });
+        if (victim < 0)
+            break;
+        takeKey(ownerOf(V[victim]), false);
+    }
+    return found;
 }
 
-void Engine::startVoice(Voice &v, int key, int note, float det, bool cont, bool glide)
+void Engine::startVoice(Voice &v, int key, int note, float detPos, float gain, bool cont, bool glide, bool allowRetrig)
 {
-    float from = v.used ? v.pitch : lastPitch;
+    const float from = v.used ? v.pitch : lastPitch;
     v.key = key;
     v.note = note;
-    v.det = det;
+    v.detPos = detPos;
+    v.gain = gain;
     v.target = (float)note;
     v.gate = true;
     v.fade = 1.0f;
     v.pendNote = v.pendKey = -1;
-    if (glide) {
-        v.pitch = from;
-        v.glide = coef(portaSec(P[P_PORTA_TIME]), sr / (float)CH, 1.0f);
-    } else {
-        v.pitch = (float)note;
-        v.glide = 0.0f;
-    }
+    v.pitch = glide ? from : (float)note;
+    v.glide = glide ? coef(portaSec(P[P_PORTA_TIME]), sr / (float)CH, 1.0f) : 0.0f;
     v.used = true;
     if (cont) {                                  /* legato: on it goes; GATE+TRIG strikes the envelope again */
-        if (P[P_ENV_TRIG] == ET_GATE_TRIG)
+        if (allowRetrig && P[P_ENV_TRIG] == ET_GATE_TRIG)
             retrigger(v);
         return;
     }
@@ -427,10 +489,10 @@ void Engine::sustain(bool on)
     for (int n = 0; n < 128; n++)
         if (holdKeys[n]) {
             holdKeys[n] = false;
-            if (P[P_ASSIGN] == AS_POLY)
+            if (isPoly())
                 polyOff(n);
         }
-    if (P[P_ASSIGN] != AS_POLY && nKeys == 0 && lineNote < 0)
+    if (!isPoly() && nKeys == 0 && lineNote < 0)
         monoTo(-1, false);
 }
 
@@ -626,9 +688,10 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     }
     v.drift += (v.driftTo - v.drift) * (1.0f - std::exp(-dt / 0.4f));
     const float lfo = lfoOut, vcoMod = unit(P[P_VCO_MOD]), modDepth = unit(P[P_MOD_DEPTH]);
+    const float det = v.detPos * (float)P[P_UNISON_DETUNE];
     float semis = v.pitch + 12.0f * (float)(RANGE_OCTAVES[P[P_VCO_RANGE]] + P[P_OCTAVE] - OCT_M) + (float)keyTrans +
                   (float)P[P_TUNE] * 0.01f + bendS * unit(P[P_BEND_VCO]) * 12.0f + lfo * 12.0f * vcoMod * vcoMod +
-                  modS * lfo * 3.0f * modDepth * std::sqrt(modDepth) + (v.det + v.drift + v.own) * 0.01f;
+                  modS * lfo * 3.0f * modDepth * std::sqrt(modDepth) + (det + v.drift + v.own) * 0.01f;
     int os = P[P_QUALITY] ? 4 : 2;               /* the rate the VCO and VCF run at: HIGH 4x, ECO 2x */
     if (sr > 80000.0f)
         os /= 2;
@@ -718,8 +781,8 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
                 v.stage = ES_IDLE;
                 v.key = -1;
                 if (v.pendNote >= 0) {
-                    int n = v.pendNote, k = v.pendKey;
-                    startVoice(v, k, n, 0.0f, false, v.pendGlide);
+                    const int n = v.pendNote, k = v.pendKey;
+                    startVoice(v, k, n, v.pendDetPos, v.pendGain, false, v.pendGlide);
                 }
                 continue;
             }
@@ -766,7 +829,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         }
         float y = os == 4 ? v.os1.down(v.os2.down(yos[0], yos[1]), v.os2.down(yos[2], yos[3]))
                           : os == 2 ? v.os1.down(yos[0], yos[1]) : yos[0];
-        float out = softT(y * 0.9f) * (1.0f / 0.9f) * vca * VOICE_GAIN;
+        float out = softT(y * 0.9f) * (1.0f / 0.9f) * vca * VOICE_GAIN * v.gain;
         lvl = maxf(lvl, vca);
         Lo[s] += out;
         Ro[s] += out;

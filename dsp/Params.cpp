@@ -26,6 +26,7 @@ static const char *const SCALE[NSCALE] = {"1/4", "1/8", "1/8 T", "1/16", "1/16 T
 static const char *const OCTAVE[NOCTAVE] = {"L", "M", "H"};
 static const char *const QUALITY[] = {"ECO", "HIGH"};
 static const char *const VOICES[NVOICES] = {"4 VOICES", "8 VOICES", "12 VOICES", "16 VOICES", "20 VOICES", "24 VOICES"};
+static const char *const UNISONMODE[] = {"MONO", "POLY"};
 
 #define N(id, name, prm, def) {id, name, prm, 0, 255, def, K_NUM, nullptr}
 #define C(id, name, prm, n, def, list) {id, name, prm, 0, (n) - 1, def, K_CHOICE, list}
@@ -78,6 +79,9 @@ const ParamDef PARAMS[NPARAM] = {
     C("voices", "Voices", nullptr, NVOICES, NVOICES - 1, VOICES),
     C("host_sync", "Host Sync", nullptr, 2, 1, ONOFF),
     C("quality", "Quality", nullptr, 2, 1, QUALITY),
+    {"unison_voices", "Unison Voices", nullptr, 2, 24, 4, K_NUM, nullptr},
+    {"unison_detune", "Unison Detune", nullptr, 0, 50, 11, K_CENTS, nullptr},
+    C("unison_poly", "Unison Mode", nullptr, 2, 0, UNISONMODE),
 };
 
 void paramText(int p, int v, char *out, int n)
@@ -87,7 +91,7 @@ void paramText(int p, int v, char *out, int n)
     case K_SIGNED: std::snprintf(out, (size_t)n, v > 0 ? "+%d" : "%d", v); break;
     case K_CHOICE: std::snprintf(out, (size_t)n, "%s", d.choice[v < d.lo ? d.lo : v > d.hi ? d.hi : v]); break;
     case K_BPM: std::snprintf(out, (size_t)n, "%d BPM", v); break;
-    case K_CENTS: std::snprintf(out, (size_t)n, v > 0 ? "+%d CENT" : "%d CENT", v); break;
+    case K_CENTS: std::snprintf(out, (size_t)n, d.lo < 0 ? (v > 0 ? "+%d CENT" : "%d CENT") : "%d CT", v); break;
     case K_NUM:
     default: std::snprintf(out, (size_t)n, "%d", v);
     }
