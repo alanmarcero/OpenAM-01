@@ -1,12 +1,11 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (FAKE5), AM-01 changes Alan Marcero */
-/* The editor: the SH-01A's own face on a rack front between two ears, drawn at 1920 x 700 and scaled to the window
+/* The editor: the SH-01A's own face on a rack front between two ears, drawn at 2000 x 714 and scaled to the window
  * (drag the corner). As on the unit: the ribbons at the left, the synth panel across the top (LFO, VCO, SOURCE MIXER,
  * VCF, VCA, ENV), and under it WAVE FORM, BENDER, TRANSPOSE, PORTAMENTO, MENU, the display (here a backlit LCD), VALUE,
- * the name and TUNE. OpenAM-01's own controls sit with them in the same style: VOLUME in the top row's last cell, the
- * patch keys 1-8 between BANK - and BANK + (with the bank on two LED digits), PREV and NEXT (held, they run on), then a
- * row of the assign mode, the chord voices, SEQUENCER, ARPEGGIO, HOLD / LEGATO, KEY TRANSPOSE / REST, WRITE and IMPORT,
- * and TEMPO.
+ * the name and TUNE. OpenAM-01's own controls sit with them in the same style: the ASSIGN cell after ENV's, and under
+ * the display PREV and NEXT, the patch keys 1-8 over the function keys (1 over LOAD, as on the unit), BANK - and +,
+ * WRITE, IMPORT, 2 OCT, SCALE, TEMPO and VOLUME.
  *
  * The LCD shows the patch and the last control touched; a click on it lists every patch (and WRITE, IMPORT), the
  * wheel over it steps through them. MENU holds what the SH-01A keeps in its SYSTEM: NOISE MODE, LFO MODE, and
@@ -19,7 +18,7 @@
 class Am01Panel : public juce::Component, private juce::Timer
 {
 public:
-    static constexpr int W = 1920, H = 700;
+    static constexpr int W = 2000, H = 714;
     explicit Am01Panel(Am01Processor &);
     ~Am01Panel() override;
     void paint(juce::Graphics &) override;
@@ -32,13 +31,14 @@ public:
 
     void touch(int p);                           /* a control in hand: its value on the LCD for a moment */
     void message(const juce::String &);          /* a line on the LCD for a moment */
-    juce::String lcdLine(int row) const;
+    juce::String lcdLine(int row, bool pointedAt = false) const;   /* pointedAt: the mouse is over the LCD */
     void patchMenu(juce::Rectangle<int> screen);
     void setupMenu(juce::Rectangle<int> screen);
     void writeDialog();
     void importPatches();
     void gotoProgram(int index);
     void stepPatch(int d);                       /* PREV, NEXT: the next patch, across the banks and round */
+    void setPanelColour(int c);                  /* the face's colour (its place in panelcolour::NAMES), not saved */
     int bank = 0;                                /* the patch keys' bank (eight a bank) */
 
 private:
@@ -51,6 +51,7 @@ private:
     struct Icon {
         juce::Rectangle<float> r;
         int shape;
+        float thick = 2.2f;                      /* (the print's stroke, 0.04 of a pitch) */
     };
     struct Stroke {
         juce::Line<float> l;
@@ -69,10 +70,11 @@ private:
     /* the parts and their legends, placed on the panel's grid (x, y in slider pitches: see PluginEditor.cpp) */
     void fader(int p, float x, juce::Colour stripe, const juce::String &label, int icon = -1);
     void scale(std::initializer_list<float> xs, bool bender, float outLeft, float outRight, int figures = 0);
-    void slide(int p, float x, float y, bool across = false, std::vector<int> order = {});
+    void slide(int p, float x, float y, bool across = false, std::vector<int> order = {}, std::vector<std::pair<float, int>> legends = {});
     void stepped(int p, float x, float y, const juce::StringArray &labels, const float *degrees, const int *icons = nullptr);
     void pot(juce::RangedAudioParameter *param, int p, float x, float y, float size);
-    juce::Component *key(float x, float y, const juce::String &label, std::function<void()> press, std::function<bool()> lit);
+    juce::Component *key(float x, float y, const juce::String &label, std::function<void()> press, std::function<float()> lit);
+    void group(const juce::String &name, float x, float x0, float x1, float y);
     void text(const juce::String &s, float x, float y, float size = LABEL, float w = 1.6f);
     void ink(float x0, float y0, float x1, float y1, float w = 0.034f);
 
@@ -88,6 +90,7 @@ private:
     juce::Image background;
     float backgroundScale = 0.0f;
     bool menuOpen = false;                       /* (MENU's LED) */
+    int colour = 0;                              /* (PANEL COLOUR's tick) */
     juce::Component *lcd = nullptr;
     int shownParam = -1, shownProgram = -1;
     double shownAt = -10.0;
@@ -106,6 +109,7 @@ private:
     Am01Processor &proc;
     juce::SharedResourcePointer<amui::UiResources> resources;   // (before the panel: freed after it)
     Am01Panel panel;
+    juce::TooltipWindow tooltips{nullptr, 700};
     bool sized = false;                          /* (resizes during the constructor keep nothing) */
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Am01Editor)
 };

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (FAKE5), AM-01 changes Alan Marcero */
 #include "PluginEditor.h"
+#include "PanelColour.h"
 #include "PanelDialog.h"
 #include "PatchFolderIO.h"
 #include "WindowSize.h"
@@ -12,7 +13,7 @@ using Panel = Am01Panel;
 namespace
 {
 /* the grid: x, y in the SH-01A's slider pitch P, from the LFO cell's left rule and the title band's top rule */
-constexpr float P = 55.0f, X0 = 470.0f, Y0 = 26.0f;
+constexpr float P = 55.0f, X0 = 450.0f, Y0 = 26.0f;
 constexpr float gx(float x) { return X0 + x * P; }
 constexpr float gy(float y) { return Y0 + y * P; }
 constexpr float KEY_W = 0.73f * P, KEY_H = 0.34f * P, LED_W = 0.41f * P, LED_H = 0.17f * P, LED_UP = 0.69f * P;
@@ -225,12 +226,15 @@ private:
 
 /* -------------------------------------------------------------------------- a slide switch --- */
 /* upright (the bottom: the first value), or across with a metal cap; order: the value at each place from the left
- * (PORTAMENTO reads AUTO OFF ON, stored OFF 0, ON 1, AUTO 2) */
+ * (PORTAMENTO reads AUTO OFF ON, stored OFF 0, ON 1, AUTO 2). Its bounds take in its words; housing: where it is
+ * drawn; legends: as Panel::slide's, in its own coordinates */
 class Slide : public juce::Component, public Panel::Live
 {
 public:
-    Slide(Panel &pn, int param, bool acrossPanel, std::vector<int> order)
-        : panel(pn), p(param), q(pn.proc.param(param)), n(PARAMS[param].hi - PARAMS[param].lo + 1), across(acrossPanel), values(std::move(order))
+    Slide(Panel &pn, int param, bool acrossPanel, std::vector<int> order, juce::Rectangle<float> housingIn,
+          std::vector<std::pair<float, int>> legendsIn)
+        : panel(pn), p(param), q(pn.proc.param(param)), n(PARAMS[param].hi - PARAMS[param].lo + 1), across(acrossPanel), values(std::move(order)),
+          housing(housingIn), legends(std::move(legendsIn))
     {
         for (int i = (int)values.size(); i < n; i++)
             values.push_back(i);
@@ -238,9 +242,9 @@ public:
     void paint(juce::Graphics &g) override
     {
         if (across)
-            drawMetalSwitch(g, getLocalBounds().toFloat(), n, shown);
+            drawMetalSwitch(g, housing, n, shown);
         else
-            drawSwitch(g, getLocalBounds().toFloat(), n, shown);
+            drawSwitch(g, housing, n, shown);
     }
     void poll() override
     {
@@ -257,12 +261,12 @@ public:
             return;
         }
         q->beginChangeGesture();
-        place(e.position);
+        place(e.position, true);
     }
     void mouseDrag(const juce::MouseEvent &e) override
     {
         if (!e.mods.isPopupMenu())
-            place(e.position);
+            place(e.position, false);
     }
     void mouseUp(const juce::MouseEvent &e) override
     {
@@ -271,10 +275,16 @@ public:
     }
 
 private:
-    void place(juce::Point<float> at)
+    /* the place under the mouse; a click above or below an upright housing: the nearest word's place (a drag keeps to
+     * the housing, so it never jumps between words) */
+    void place(juce::Point<float> at, bool click)
     {
-        float along = across ? at.x / (float)getWidth() : 1.0f - at.y / (float)getHeight();
+        const float along = across ? (at.x - housing.getX()) / housing.getWidth() : (housing.getBottom() - at.y) / housing.getHeight();
         int pos = juce::jlimit(0, n - 1, (int)(along * (float)n));
+        if (click && !legends.empty() && (at.y < housing.getY() || at.y > housing.getBottom()))
+            pos = std::min_element(legends.begin(), legends.end(), [at](const auto &a, const auto &b) {
+                      return std::abs(a.first - at.y) < std::abs(b.first - at.y);
+                  })->second;
         setInt(q, PARAMS[p].lo + values[(size_t)pos]);
         panel.touch(p);
     }
@@ -284,21 +294,24 @@ private:
     int n, shown = -1;
     bool across;
     std::vector<int> values;
+    juce::Rectangle<float> housing;
+    std::vector<std::pair<float, int>> legends;
 };
 
 /* --------------------------------------------------------------------------------- a key --- */
 class Key : public juce::Component, public Panel::Live, private juce::Timer
 {
 public:
-    Key(Panel &pn, std::function<void()> press, std::function<bool()> on) : onPress(std::move(press)), isOn(std::move(on)), panel(pn)
+    Key(Panel &pn, std::function<void()> press, std::function<float()> on) : onPress(std::move(press)), isOn(std::move(on)), panel(pn)
     {
         setRepaintsOnMouseActivity(true);
     }
     std::function<void()> onPress;
-    std::function<bool()> isOn;
+    std::function<float()> isOn;                    /* its LED: 0 off, 1 lit */
     std::function<void(int)> onDrag;                /* (a chord voice: dragged up or down, its shift) */
     juce::String ccId;                              /* the parameter a right click maps a controller to (none: no menu) */
     int arrow = 0;                                  /* a triangle on its face: -1 left, 1 right */
+    int sign = 0;                                   /* a sign on its face: -1 minus, 1 plus */
     bool repeats = false;                           /* held: pressed again and again (PREV, NEXT) */
     bool led = true;                                /* (none on a key that never lights) */
     void paint(juce::Graphics &g) override
@@ -306,20 +319,24 @@ public:
         /* the key at the foot of its place, its LED above it */
         auto face = juce::Rectangle<float>(KEY_W, KEY_H).withCentre({(float)getWidth() * 0.5f, (float)getHeight() - KEY_BELOW});
         if (led)
-            drawLed(g, juce::Rectangle<float>(LED_W, LED_H).withCentre(face.getCentre().translated(0.0f, -LED_UP)), lit ? 1.0f : 0.0f);
+            drawLed(g, juce::Rectangle<float>(LED_W, LED_H).withCentre(face.getCentre().translated(0.0f, -LED_UP)), lit);
         drawKey(g, face, down, isMouseOver());
-        if (arrow != 0) {                           /* (printed on the key, dark grey) */
-            auto c = face.getCentre().translated(0.0f, down ? 0.4f : -1.2f);
+        const auto c = face.getCentre().translated(0.0f, down ? 0.4f : -1.2f);   /* (printed on the key, dark grey) */
+        g.setColour(col::key.withMultipliedBrightness(0.36f));
+        if (arrow != 0) {
             juce::Path t;
             t.addTriangle(c.x - 3.5f * (float)arrow, c.y - 4.5f, c.x - 3.5f * (float)arrow, c.y + 4.5f, c.x + 4.5f * (float)arrow, c.y);
-            g.setColour(col::key.withMultipliedBrightness(0.36f));
             g.fillPath(t);
         }
+        if (sign != 0)
+            g.fillRect(juce::Rectangle<float>(9.0f, 2.2f).withCentre(c));
+        if (sign > 0)
+            g.fillRect(juce::Rectangle<float>(2.2f, 9.0f).withCentre(c));
     }
     void poll() override
     {
-        bool l = isOn ? isOn() : false;
-        if (l != lit) {
+        float l = isOn ? isOn() : 0.0f;
+        if (std::abs(l - lit) > 1e-6f) {
             lit = l;
             repaint();
         }
@@ -370,7 +387,8 @@ private:
         startTimer(110);
     }
     Panel &panel;
-    bool lit = false, down = false;
+    float lit = 0.0f;
+    bool down = false;
     int dragged = 0;
     float startY = 0.0f;
 };
@@ -422,7 +440,7 @@ class BankLabel : public juce::Component, public Panel::Live
 {
 public:
     explicit BankLabel(Panel &pn) : panel(pn) { setInterceptsMouseClicks(false, false); }
-    void paint(juce::Graphics &g) override { drawDigits(g, getLocalBounds().toFloat(), juce::String(shown + 1).paddedLeft(' ', 2)); }
+    void paint(juce::Graphics &g) override { drawDigits(g, getLocalBounds().toFloat(), juce::String(shown + 1).paddedLeft('0', 2)); }
     void poll() override
     {
         if (panel.bank != shown) {
@@ -437,11 +455,19 @@ private:
 };
 
 /* --------------------------------------------------------------------------------- the LCD --- */
-class Lcd : public juce::Component
+class Lcd : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit Lcd(Panel &pn) : panel(pn) {}
-    void paint(juce::Graphics &g) override { drawLcd(g, getLocalBounds().toFloat(), panel.lcdLine(0), panel.lcdLine(1)); }
+    explicit Lcd(Panel &pn) : panel(pn)
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        setTooltip("Click: patch list. Wheel: previous / next");
+        setRepaintsOnMouseActivity(true);
+    }
+    void paint(juce::Graphics &g) override
+    {
+        drawLcd(g, getLocalBounds().toFloat(), panel.lcdLine(0, isMouseOver()), panel.lcdLine(1), isMouseOver());
+    }
     void mouseDown(const juce::MouseEvent &) override { panel.patchMenu(getScreenBounds()); }
     void mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w) override
     {
@@ -497,6 +523,7 @@ Panel::Am01Panel(Am01Processor &p) : proc(p)
     setLookAndFeel(&look);
     setSize(W, H);
     bank = juce::jmax(0, proc.getCurrentProgram()) / 8;
+    setPanelColour(panelcolour::saved("OpenAM-01"));
     build();
     startTimerHz(30);
 }
@@ -521,14 +548,14 @@ void Panel::message(const juce::String &m)
     shownAt = juce::Time::getMillisecondCounterHiRes() * 0.001;
 }
 
-juce::String Panel::lcdLine(int row) const
+juce::String Panel::lcdLine(int row, bool pointedAt) const
 {
     auto pad = [](juce::String a, const juce::String &b) {     /* a left, b right, in twenty characters */
         a = a.substring(0, juce::jmax(0, 19 - b.length()));
         return a + juce::String::repeatedString(" ", juce::jmax(1, 20 - a.length() - b.length())) + b;
     };
     if (row == 0) {
-        juce::String name = proc.programName() + (proc.edited() ? "*" : "");
+        juce::String name = proc.programName() + (proc.edited() ? "*" : "") + (pointedAt ? " v" : "");   /* (v: a click lists the patches) */
         return pad(name, PARAMS[P_ASSIGN].choice[proc.value(P_ASSIGN)]);
     }
     double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
@@ -545,12 +572,28 @@ juce::String Panel::lcdLine(int row) const
         return pad("LOAD", "STEP " + juce::String(proc.seqLengthNow.load() + 1) + "/100");
     if (proc.value(P_SEQ_PLAY) && proc.seqStepNow.load() >= 0)
         return pad("SEQ PLAY", juce::String(proc.seqStepNow.load() + 1) + "/" + juce::String(proc.seqLengthNow.load()));
-    juce::String right = juce::String(POLY_VOICES[proc.value(P_VOICES)]) + " VOICES";
-    int kt = proc.keyTransNow.load();
-    juce::String left = juce::String((int)std::lround(proc.bpmNow.load())) + " BPM";
+    /* at rest: the tempo, and at the right the arpeggio while it is on (its mode and scale, ARP when it fits), else the
+     * key transposition, else POLY's voice pool (MONO, UNISON and CHORD play a stack of their own) */
+    juce::String right;
+    if (proc.value(P_ASSIGN) == AS_POLY)
+        right = juce::String(POLY_VOICES[proc.value(P_VOICES)]) + " VOICES";
+    const int kt = proc.keyTransNow.load();
     if (kt != 0)
-        left << (kt > 0 ? "  KEY+" : "  KEY") << kt;
-    return pad(left, right);
+        right = (kt > 0 ? "KEY+" : "KEY") + juce::String(kt);
+    const bool arp = proc.value(P_ARP) != ARP_OFF;
+    if (arp)
+        right = juce::String(PARAMS[P_ARP].choice[proc.value(P_ARP)]) + " " + PARAMS[P_ARP_SCALE].choice[proc.value(P_ARP_SCALE)];
+    if (arp && right.length() < 9)
+        right = "ARP " + right;
+    return pad(juce::String((int)std::lround(proc.bpmNow.load())) + " BPM", right);
+}
+
+void Panel::setPanelColour(int c)
+{
+    colour = c;
+    col::panel = col::faces[c];
+    background = {};                             /* (drawn again in the new colour) */
+    repaint();
 }
 
 void Panel::stepPatch(int d)
@@ -607,7 +650,7 @@ void Panel::patchMenu(juce::Rectangle<int> screen)
 
 void Panel::setupMenu(juce::Rectangle<int> screen)
 {
-    enum { PANIC = 1000, KT_CLEAR };
+    enum { COLOUR = 900, PANIC = 1000, KT_CLEAR };
     juce::PopupMenu m;
     auto choices = [this, &m](int p, const juce::String &title) {
         juce::PopupMenu sub;
@@ -625,6 +668,10 @@ void Panel::setupMenu(juce::Rectangle<int> screen)
     choices(P_VOICES, "POLY VOICES");
     choices(P_HOST_SYNC, "HOST SYNC");
     choices(P_QUALITY, "QUALITY");
+    juce::PopupMenu colours;
+    for (int c = 0; c < panelcolour::NAMES.size(); c++)
+        colours.addItem(COLOUR + c, panelcolour::NAMES[c], true, c == colour);
+    m.addSubMenu("PANEL COLOUR: " + panelcolour::NAMES[colour], colours);
     m.addSeparator();
     m.addItem(KT_CLEAR, "KEY TRANSPOSE: OFF", proc.keyTransNow.load() != 0);
     m.addItem(PANIC, "ALL NOTES OFF");
@@ -637,7 +684,10 @@ void Panel::setupMenu(juce::Rectangle<int> screen)
             return;
         if (r == PANIC)
             self->proc.command(Am01Processor::C_PANIC);
-        else if (r == KT_CLEAR) {
+        else if (r < PANIC && r >= COLOUR) {
+            self->setPanelColour(r - COLOUR);
+            panelcolour::save("OpenAM-01", r - COLOUR);
+        } else if (r == KT_CLEAR) {
             self->proc.command(Am01Processor::C_KEY_TRANSPOSE, 1);   /* (armed, then middle C: off) */
             juce::MidiMessage on = juce::MidiMessage::noteOn(1, 60, (juce::uint8)100), off = juce::MidiMessage::noteOff(1, 60);
             on.setTimeStamp(juce::Time::getMillisecondCounterHiRes() * 0.001);
@@ -739,34 +789,55 @@ void Panel::scale(std::initializer_list<float> xs, bool bender, float outLeft, f
     text("5", outer - (float)figures * 0.07f, (top + bottom) * 0.5f, FIGURE, 0.3f);
 }
 
-/* a slide switch: upright in a housing as the SH-01A's (0.41 wide), or across with a metal cap (1.06 x 0.8) */
-void Panel::slide(int p, float x, float y, bool across, std::vector<int> order)
+/* a slide switch: upright in a housing as the SH-01A's (0.41 wide), or across with a metal cap (1.6 x 0.8: wider than
+ * the unit's 1.06, so the cap's stops fall where the unit prints L and H); legends: an upright one's words, each its
+ * height and the place a click on it picks */
+void Panel::slide(int p, float x, float y, bool across, std::vector<int> order, std::vector<std::pair<float, int>> legends)
 {
     const int n = PARAMS[p].hi - PARAMS[p].lo + 1;
-    const float w = across ? 1.06f : 0.41f, h = across ? 0.8f : (n > 2 ? 0.78f : 0.58f);
-    add<Slide>(*this, p, across, std::move(order))->setBounds(juce::Rectangle<float>(w * P, h * P).withCentre({gx(x), gy(y)}).toNearestInt());
+    const float w = across ? 1.6f : 0.41f, h = across ? 0.8f : (n > 2 ? 0.78f : 0.58f);
+    /* its bounds: the housing, the metal one's shadow and words under it, an upright one's words in a 0.75 column */
+    const auto housing = juce::Rectangle<float>(w * P, h * P).withCentre({gx(x), gy(y)});
+    auto area = housing;
+    if (across)
+        area = housing.expanded(0.15f * P).withBottom(gy(y + 0.72f));
+    for (auto &l : legends)
+        area = area.getUnion(juce::Rectangle<float>(0.75f * P, 0.32f * P).withCentre({gx(x), gy(l.first)}));
+    const auto bounds = area.toNearestInt();
+    for (auto &l : legends)
+        l.first = gy(l.first) - (float)bounds.getY();
+    add<Slide>(*this, p, across, std::move(order), housing.translated((float)-bounds.getX(), (float)-bounds.getY()), std::move(legends))
+        ->setBounds(bounds);
 }
 
-/* a stepped knob, 1.3 across: its positions' names at its rim (RANGE), or symbols and words on leaders (WAVE FORM);
+/* a stepped knob, 1.24 across: its positions' names (RANGE) or symbols and words (WAVE FORM) on leaders from its rim;
  * degrees: where each name sits (the detents are even; the names make room, as on the unit) */
 void Panel::stepped(int p, float x, float y, const juce::StringArray &labels, const float *degrees, const int *iconsOf)
 {
-    const float size = 1.3f * P, R = size * 0.5f;
+    const float size = 1.24f * P, R = size * 0.5f;
     const juce::Point<float> c(gx(x), gy(y));
     add<Knob>(*this, proc.param(p), p, KnobKind::plain)->setBounds(juce::Rectangle<float>(size * 1.6f, size * 1.6f).withCentre(c).toNearestInt());
     for (int i = 0; i < labels.size(); i++) {
         const float a = juce::degreesToRadians(degrees[i]);
         if (iconsOf == nullptr) {
-            texts.push_back({labels[i], juce::Rectangle<float>(0.6f * P, 0.4f * P).withCentre(c.getPointOnCircumference(R * 1.2f, a)), FIGURE,
+            lines.push_back({{c.getPointOnCircumference(R * 1.04f, a), c.getPointOnCircumference(R * 1.12f, a)}, 0.034f * P});
+            texts.push_back({labels[i], juce::Rectangle<float>(0.6f * P, 0.4f * P).withCentre(c.getPointOnCircumference(R * 1.42f, a)), FIGURE,
                              juce::Justification::centred});
             continue;
         }
-        lines.push_back({{c.getPointOnCircumference(R * 1.06f, a), c.getPointOnCircumference(R * 1.2f, a)}, 0.034f * P});   /* (its leader) */
-        if (iconsOf[i] >= 0)
-            icons.push_back({juce::Rectangle<float>(0.3f * P, 0.17f * P).withCentre(c.getPointOnCircumference(R * 1.45f, a)), iconsOf[i]});
-        else   /* (a word, from its leader outward) */
-            texts.push_back({labels[i], juce::Rectangle<float>(0.8f * P, 0.4f * P).withPosition(c.getPointOnCircumference(R * 1.27f, a).translated(0.0f, -0.2f * P)),
-                             FIGURE, juce::Justification::centredLeft});
+        /* a short leader off the rim, then 2 units on its word or symbol */
+        const float end = R * 1.14f, ax = std::abs(std::sin(a)), ay = std::abs(std::cos(a));
+        lines.push_back({{c.getPointOnCircumference(R * 1.05f, a), c.getPointOnCircumference(end, a)}, 0.034f * P});
+        if (iconsOf[i] < 0) {
+            const auto at = c.getPointOnCircumference(end + 2.0f / ax, a).translated(0.0f, -0.2f * P);
+            texts.push_back({labels[i], juce::Rectangle<float>(0.8f * P, 0.4f * P).withPosition(at), FIGURE * 0.9f,
+                             juce::Justification::centredLeft});
+            continue;
+        }
+        /* (a symbol as the unit's: upright, two periods in 0.31 x 0.12, a 1.6 stroke; hw, hh: its half size with the stroke) */
+        const float hw = 0.155f * P + 0.8f, hh = 0.06f * P + 0.8f;
+        const auto at = c.getPointOnCircumference(end + 2.0f + hw * ax + hh * ay, a);
+        icons.push_back({juce::Rectangle<float>(0.31f * P, 0.12f * P).withCentre(at), iconsOf[i], 1.6f});
     }
 }
 
@@ -780,13 +851,22 @@ void Panel::pot(juce::RangedAudioParameter *param, int p, float x, float y, floa
 }
 
 /* a key: its LED 0.69 above it, its name under it */
-juce::Component *Panel::key(float x, float y, const juce::String &label, std::function<void()> press, std::function<bool()> lit)
+juce::Component *Panel::key(float x, float y, const juce::String &label, std::function<void()> press, std::function<float()> lit)
 {
     auto *k = add<Key>(*this, std::move(press), std::move(lit));
     k->setBounds(juce::Rectangle<float>::leftTopRightBottom(gx(x) - 0.49f * P, gy(y) - 1.1f * P, gx(x) + 0.49f * P, gy(y) + KEY_BELOW).toNearestInt());
     if (label.isNotEmpty())
         text(label, x, y + 0.42f, LABEL, 1.1f);
     return k;
+}
+
+/* a group's name at x over its bracket: a rule from x0 to x1, a short tick up at each end */
+void Panel::group(const juce::String &name, float x, float x0, float x1, float y)
+{
+    text(name, x, y - 0.23f, GROUP, 2.4f);
+    ink(x0, y, x1, y);
+    ink(x0, y - 0.08f, x0, y);
+    ink(x1, y - 0.08f, x1, y);
 }
 
 void Panel::build()
@@ -801,31 +881,33 @@ void Panel::build()
         icons.push_back({juce::Rectangle<float>(w * P, h * P).withCentre({gx(x), gy(y)}), shape});
     };
     const float edge = ((float)W - EAR - X0) / P;     /* the face's right edge */
+    const float keyHalf = KEY_W * 0.5f / P;
 
-    /* ---- the ribbons: C1 bends the pitch (its middle marked), C2 modulates ---- */
+    /* ---- the ribbons: C1 bends the pitch (its middle marked), C2 modulates; centred on the face's depth ---- */
     for (int i = 0; i < 2; i++) {
-        auto frame = juce::Rectangle<float>::leftTopRightBottom(gx(i ? -3.75f : -6.7f), gy(1.0f), gx(i ? -1.35f : -4.3f), gy(11.79f));
+        auto frame = juce::Rectangle<float>::leftTopRightBottom(gx(i ? -3.55f : -6.4f), gy(0.3f), gx(i ? -1.25f : -4.1f), (float)H - gy(0.3f));
         ribbons.push_back(frame);
         add<Ribbon>(*this, i == 0)->setBounds(frame.toNearestInt());
-        text(i ? "MOD" : "PITCH", i ? -2.55f : -5.5f, 0.74f, LABEL, 2.0f);
+        text(i ? "MOD" : "PITCH", i ? -2.4f : -5.25f, (0.3f - Y0 / P) * 0.5f, LABEL, 2.0f);
     }
 
-    /* ---- the ruled cells: the title band, the sections (VCA's body half its title's width), WAVE FORM's box ---- */
+    /* ---- the ruled cells: the title band, the sections (VCA's body half its title's width), the unit's narrow last
+     * cell, ASSIGN, WAVE FORM's box ---- */
     rule(0.0f, 0.0f, edge, 0.0f);
     rule(0.0f, 0.75f, edge, 0.75f);
     rule(0.0f, 5.5f, edge, 5.5f);
-    for (float x : {1.42f, 6.21f, 10.92f, 15.56f, 16.98f, 20.72f})
+    for (float x : {1.42f, 6.21f, 10.92f, 15.56f, 16.98f, 20.72f, 21.26f})
         rule(x, 0.0f, x, 0.75f);
     for (float x : {1.42f, 6.21f, 10.92f, 15.92f, 20.72f})
         rule(x, 0.75f, x, 5.5f);
-    rule(16.63f, 0.75f, 16.63f, 4.45f);              /* (VCA | ENV: below it, GATE's bracket) */
-    rule(15.92f, 3.47f, 16.63f, 3.47f);              /* (VCA over the ENV trigger) */
+    rule(16.63f, 0.75f, 16.63f, 4.25f);              /* (VCA | ENV: below it, GATE's bracket) */
+    rule(15.92f, 3.12f, 16.63f, 3.12f);              /* (VCA over the ENV trigger) */
     rule(0.0f, 0.0f, 0.0f, 7.62f);                   /* (the LFO cell's left rule, on down round WAVE FORM) */
     rule(0.0f, 7.62f, 2.62f, 7.62f);
     rule(2.62f, 5.5f, 2.62f, 7.62f);
-    const char *names[] = {"LFO", "VCO", "SOURCE MIXER", "VCF", "VCA", "ENV", "OUTPUT"};
-    const float cells[] = {0.0f, 1.42f, 6.21f, 10.92f, 15.56f, 16.98f, 20.72f, edge};
-    for (int i = 0; i < 7; i++)
+    const char *names[] = {"LFO", "VCO", "SOURCE MIXER", "VCF", "VCA", "ENV", "", "ASSIGN"};
+    const float cells[] = {0.0f, 1.42f, 6.21f, 10.92f, 15.56f, 16.98f, 20.72f, 21.26f, edge};
+    for (int i = 0; i < 8; i++)
         titles.push_back({names[i], juce::Rectangle<float>::leftTopRightBottom(gx(cells[i]), gy(0.0f), gx(cells[i + 1]), gy(0.75f)), 0.0f,
                           juce::Justification::centred});
 
@@ -836,15 +918,15 @@ void Panel::build()
 
     /* ---- VCO: MOD, RANGE, PULSE WIDTH and its modulation (LFO top, MAN, ENV bottom) ---- */
     fader(P_VCO_MOD, 2.12f, col::orange, "MOD");
-    scale({2.12f}, false, 0.26f, 0.26f);
-    static const float rangeAt[NRANGE] = {-66.0f, -42.0f, -15.0f, 15.0f, 42.0f, 66.0f};
+    scale({2.12f}, false, 0.26f, 0.11f);             /* (the ticks short beside RANGE's footages) */
+    static const float rangeAt[NRANGE] = {-62.0f, -38.0f, -13.0f, 13.0f, 38.0f, 62.0f};
     stepped(P_VCO_RANGE, 3.54f, 3.47f, {"64'", "32'", "16'", "8'", "4'", "2'"}, rangeAt);
     text("RANGE", 3.54f, 1.77f);
     fader(P_VCO_PW, 4.97f, col::orange, "");
     text("PULSE\nWIDTH", 4.97f, 1.64f, LABEL, 1.2f);
-    scale({4.97f}, false, 0.26f, 0.26f);
+    scale({4.97f}, false, 0.15f, 0.15f);
     icon(11, 5.84f, 1.71f, 0.34f, 0.21f);
-    slide(P_VCO_PWM_SRC, 5.84f, 3.55f);
+    slide(P_VCO_PWM_SRC, 5.84f, 3.55f, false, {}, {{2.66f, PS_LFO}, {4.36f, PS_ENV}, {4.9f, PS_MAN}});
     text("LFO", 5.84f, 2.66f);
     icon(5, 5.84f, 2.95f, 0.34f, 0.15f);
     icon(8, 5.84f, 4.14f, 0.32f, 0.18f);
@@ -860,7 +942,7 @@ void Panel::build()
     fader(P_MIX_SUB, 8.68f, col::green, "");
     text("SUB OSC", 9.12f, 1.77f);
     scale({6.67f, 7.68f, 8.68f}, false, 0.17f, 0.15f);
-    slide(P_MIX_SUB_TYPE, 9.56f, 4.49f);
+    slide(P_MIX_SUB_TYPE, 9.56f, 4.49f, false, {}, {{3.08f, ST_1OCT}, {3.84f, ST_2OCT}, {5.26f, ST_2OCT_PULSE}});
     text("1 OCT\nDOWN", 9.56f, 3.08f, FIGURE, 0.52f);   /* (set small and narrow, as on the unit) */
     icon(3, 9.56f, 3.47f, 0.3f, 0.15f);
     text("2 OCT\nDOWN", 9.56f, 3.84f, FIGURE, 0.52f);
@@ -883,19 +965,17 @@ void Panel::build()
     scale({11.4f, 12.39f, 13.4f, 14.4f, 15.41f}, false, 0.17f, 0.17f);
 
     /* ---- VCA (ENV top, GATE) over the ENV trigger (GATE+TRIG top, GATE, LFO), as on the SH-01A ---- */
-    icon(8, 16.275f, 1.81f, 0.32f, 0.18f);
-    text("ENV", 16.275f, 2.07f);
-    slide(P_VCA_MODE, 16.275f, 2.54f);
-    icon(9, 16.275f, 3.07f, 0.32f, 0.16f);
-    text("GATE", 16.275f, 3.3f, LABEL, 0.68f);
-    text("GATE", 16.275f, 3.68f, LABEL, 0.68f);
-    text("+", 16.275f, 3.84f, FIGURE, 0.3f);
-    text("TRIG", 16.275f, 4.0f, LABEL, 0.68f);
-    slide(P_ENV_TRIG, 16.275f, 4.56f);
-    text("LFO", 16.275f, 5.08f);
-    ink(16.6f, 4.56f, 16.6f, 5.14f);
-    ink(16.52f, 4.56f, 16.6f, 4.56f);
-    text("GATE", 16.62f, 5.3f);
+    icon(8, 16.275f, 1.52f, 0.32f, 0.18f);
+    text("ENV", 16.275f, 1.77f);
+    slide(P_VCA_MODE, 16.275f, 2.22f, false, {}, {{1.77f, VM_ENV}, {2.92f, VM_GATE}});
+    icon(9, 16.275f, 2.67f, 0.32f, 0.16f);
+    text("GATE", 16.275f, 2.92f, LABEL, 0.68f);
+    text("GATE\n+\nTRIG", 16.275f, 3.554f, LABEL, 0.68f);
+    slide(P_ENV_TRIG, 16.275f, 4.38f, false, {}, {{3.554f, ET_GATE_TRIG}, {4.94f, ET_LFO}, {5.2f, ET_GATE}});
+    text("LFO", 16.275f, 4.94f);
+    ink(16.55f, 4.38f, 16.55f, 5.06f);
+    ink(16.5f, 4.38f, 16.55f, 4.38f);
+    text("GATE", 16.44f, 5.2f);                      /* (clear of the A cap and its shadow) */
 
     /* ---- ENV ---- */
     const char *envNames[] = {"A", "D", "S", "R"};
@@ -904,12 +984,24 @@ void Panel::build()
         fader(P_ENV_A + i, envX[i], col::orange, envNames[i]);
     scale({17.11f, 18.11f, 19.1f, 20.1f}, false, 0.17f, 0.27f, 1);
 
-    /* ---- the last cell: VOLUME (the SH-01A's is at its back) ---- */
-    pot(proc.apvts.getParameter("volume"), -1, 23.0f, 3.47f, 1.3f);
-    text("VOLUME", 23.0f, 1.77f);
-    text("5", 23.0f, 2.4f, FIGURE, 0.4f);
-    text("0", 22.31f, 4.29f, FIGURE, 0.4f);
-    text("10", 23.69f, 4.29f, FIGURE, 0.4f);
+    /* ---- ASSIGN: the assign mode; CHORD's voices on a bracket from CHORD ---- */
+    const char *assignNames[] = {"MONO", "UNISON", "POLY", "CHORD"};
+    const float assignX = (21.26f + edge) * 0.5f - 1.62f, chordX = assignX + 3.24f;   /* (the keys centred in the cell) */
+    for (int i = 0; i < NASSIGN; i++)
+        mapped(key(assignX + 1.08f * (float)i, 1.98f, assignNames[i], [set, i] { set(P_ASSIGN, i); }, is(P_ASSIGN, i)), P_ASSIGN);
+    for (int v = 0; v < 3; v++) {
+        int sw = P_CHORD2 + 2 * v, shift = sw + 1;
+        const float x = assignX + 1.08f * (float)v;
+        auto *k = static_cast<Key *>(key(x, 4.3f, "", [toggle, sw] { toggle(sw); }, is(sw, 1)));
+        text(juce::String(v + 2), x, 3.9f, FIGURE, 0.5f);
+        mapped(k, sw);
+        k->onDrag = [this, shift](int d) {           /* (dragged: the voice's key shift) */
+            proc.setValue(shift, juce::jlimit(PARAMS[shift].lo, PARAMS[shift].hi, proc.value(shift) + d));
+            touch(shift);
+        };
+    }
+    group("CHORD VOICE", assignX + 1.08f, assignX - keyHalf, chordX, 5.0f);
+    ink(chordX, 2.56f, chordX, 5.0f);
 
     /* ---- the common section, as on the SH-01A: WAVE FORM in its box, BENDER and MOD, TRANSPOSE, PORTAMENTO ---- */
     static const int lfoIcons[NLFOWAVE] = {1, 2, 0, 3, -1, -1};
@@ -927,82 +1019,64 @@ void Panel::build()
     text("BENDER", 3.605f, 7.62f);
     text("LFO", 5.15f, 7.55f);
     icon(5, 5.58f, 7.55f, 0.32f, 0.15f);
-    slide(P_OCTAVE, 2.38f, 8.31f, true);
-    text("L", 1.91f, 8.9f, LABEL, 0.4f);
-    text("M", 2.38f, 8.9f, LABEL, 0.4f);
-    text("H", 2.85f, 8.9f, LABEL, 0.4f);
-    text("TRANSPOSE", 2.38f, 9.42f, LABEL, 2.0f);
-    slide(P_PORTA_MODE, 5.03f, 8.31f, true, {PM_AUTO, PM_OFF, PM_ON});
-    text("AUTO", 4.4f, 8.9f, LABEL, 0.8f);
-    text("OFF", 5.03f, 8.9f, LABEL, 0.6f);
-    text("ON", 5.62f, 8.9f, LABEL, 0.5f);
-    pot(proc.param(P_PORTA_TIME), P_PORTA_TIME, 7.25f, 8.31f, 1.3f);
-    text("5", 7.25f, 7.24f, FIGURE, 0.4f);
-    text("0", 6.56f, 9.13f, FIGURE, 0.4f);
-    text("10", 7.94f, 9.13f, FIGURE, 0.4f);
-    text("PORTAMENTO", 6.14f, 9.42f, LABEL, 2.0f);
+    /* (the caps' stops either side of the middle, as drawMetalSwitch puts them; AUTO and ON a little wider, evenly) */
+    const float stop = 0.46f, apart = 0.62f;
+    slide(P_OCTAVE, 2.38f, 9.61f, true);
+    text("L", 2.38f - stop, 10.18f, LABEL, 0.4f);
+    text("M", 2.38f, 10.18f, LABEL, 0.4f);
+    text("H", 2.38f + stop, 10.18f, LABEL, 0.4f);
+    text("TRANSPOSE", 2.38f, 10.77f, LABEL, 2.0f);
+    slide(P_PORTA_MODE, 5.03f, 9.61f, true, {PM_AUTO, PM_OFF, PM_ON});
+    text("AUTO", 5.03f - apart, 10.18f, LABEL, 0.55f);  /* (squeezed a little, as on the unit) */
+    text("OFF", 5.03f, 10.18f, LABEL, 0.6f);
+    text("ON", 5.03f + apart, 10.18f, LABEL, 0.5f);
+    pot(proc.param(P_PORTA_TIME), P_PORTA_TIME, 7.25f, 9.61f, 1.3f);
+    text("5", 7.25f, 8.54f, FIGURE, 0.4f);
+    text("0", 6.56f, 10.43f, FIGURE, 0.4f);
+    text("10", 7.94f, 10.43f, FIGURE, 0.4f);
+    text("PORTAMENTO", 6.14f, 10.77f, LABEL, 2.0f);
 
     /* ---- MENU, the display (a backlit LCD where the SH-01A has its LED digits), VALUE, the name, TUNE ---- */
-    auto *menuKey = static_cast<Key *>(key(7.25f, 6.48f, "MENU", {}, [this] { return menuOpen; }));
+    auto *menuKey = static_cast<Key *>(key(7.25f, 6.535f, "MENU", {}, [this] { return menuOpen; }));
     menuKey->onPress = [this, menuKey] { setupMenu(menuKey->getScreenBounds()); };
     lcd = add<Lcd>(*this);
-    lcd->setBounds(juce::Rectangle<float>::leftTopRightBottom(gx(7.85f), gy(5.62f), gx(15.56f), gy(7.18f)).toNearestInt());
+    lcd->setBounds(juce::Rectangle<float>::leftTopRightBottom(gx(8.6f), gy(5.675f), gx(16.3f), gy(7.235f)).toNearestInt());
     add<Knob>(*this, [this](int d) { stepPatch(d); })
-        ->setBounds(juce::Rectangle<float>(1.84f * P, 1.84f * P).withCentre({gx(16.58f), gy(6.39f)}).toNearestInt());
-    text("VALUE", 16.58f, 7.2f);
-    logo = juce::Rectangle<float>(4.8f * P, 45.0f).withCentre({gx(19.8f), gy(6.4f)});
-    pot(proc.param(P_TUNE), P_TUNE, 23.0f, 6.39f, 0.88f);
-    text("TUNE", 23.0f, 5.6f);
-    icon(12, 22.5f, 6.98f, 0.12f, 0.2f);
-    text("#", 23.5f, 6.98f, FIGURE, 0.3f);
+        ->setBounds(juce::Rectangle<float>(1.84f * P, 1.84f * P).withCentre({gx(17.22f), gy(6.445f)}).toNearestInt());
+    text("VALUE", 17.22f, 7.255f);
+    logo = juce::Rectangle<float>(5.6f * P, 60.0f).withCentre({gx(21.0f), gy(6.455f)});
+    pot(proc.param(P_TUNE), P_TUNE, assignX + 2.16f, 6.505f, 0.88f);
+    text("TUNE", assignX + 2.16f, 5.735f);
 
-    /* ---- the patch keys: BANK - and + (the bank on two LED digits over them), 1-8 (lit: the patch playing), PREV and
-     * NEXT through every patch, across the banks and round (held: on and on) ---- */
-    unlit(key(8.75f, 8.29f, "", [this] {
-              bank = bank > 0 ? bank - 1 : (proc.programCount() - 1) / 8;
-              message("BANK " + juce::String(bank + 1));
-          }, [] { return false; }));
-    unlit(key(9.83f, 8.29f, "", [this] {
-              bank = bank < (proc.programCount() - 1) / 8 ? bank + 1 : 0;
-              message("BANK " + juce::String(bank + 1));
-          }, [] { return false; }));
-    text(juce::String(juce::CharPointer_UTF8("\xe2\x88\x92")), 8.75f, 8.71f, GROUP, 0.5f);
-    text("+", 9.83f, 8.71f, GROUP, 0.5f);
-    add<BankLabel>(*this)->setBounds(juce::Rectangle<float>(P, 0.5f * P).withCentre({gx(9.29f), gy(7.7f)}).toNearestInt());
-    text("BANK", 9.29f, 9.42f, GROUP);
-    for (int i = 0; i < 8; i++) {
-        const float x = 11.18f + 1.08f * (float)i;
-        key(x, 8.29f, "", [this, i] { gotoProgram(bank * 8 + i); }, [this, i] { return proc.getCurrentProgram() == bank * 8 + i; });
-        text(juce::String(i + 1), x, 7.88f, FIGURE, 0.5f);
-    }
-    text("PATCH", 14.96f, 9.42f, GROUP);
+    /* ---- the patch keys under the display: PREV, NEXT, 1-8 over the function keys, BANK - and + ---- */
+    const float keyX[] = {11.38f, 12.46f, 13.76f, 14.84f, 15.92f, 17.22f, 18.52f, 19.82f};
     for (int d : {-1, 1}) {
-        auto *k = unlit(key(d < 0 ? 20.09f : 21.17f, 8.29f, d < 0 ? "PREV" : "NEXT", [this, d] { stepPatch(d); }, [] { return false; }));
+        const float x = d < 0 ? 9.0f : 10.08f;
+        auto *k = unlit(key(x, 8.4f, "", [this, d] { stepPatch(d); }, [] { return false; }));
         k->arrow = d;
         k->repeats = true;
+        text(d < 0 ? "PREV" : "NEXT", x, 8.88f, LABEL, 1.1f);   /* (on PATCH's and BANK's baseline) */
     }
-
-    /* ---- the bottom row: the assign mode and the chord's voices (dragged: a voice's key shift), SEQUENCER, ARPEGGIO,
-     * HOLD / LEGATO and KEY TRANSPOSE / REST (their second names: while loading), WRITE, IMPORT, and TEMPO ---- */
-    const char *assignNames[] = {"MONO", "UNISON", "POLY", "CHORD"};
-    for (int i = 0; i < NASSIGN; i++)
-        mapped(key(0.65f + 1.08f * (float)i, 10.64f, assignNames[i], [set, i] { set(P_ASSIGN, i); }, is(P_ASSIGN, i)), P_ASSIGN);
-    text("ASSIGN", 2.27f, 11.6f, GROUP);
-    for (int v = 0; v < 3; v++) {
-        int sw = P_CHORD2 + 2 * v, shift = sw + 1;
-        auto *k = static_cast<Key *>(key(5.24f + 1.08f * (float)v, 10.64f, juce::String(v + 2), [toggle, sw] { toggle(sw); }, is(sw, 1)));
-        mapped(k, sw);
-        k->onDrag = [this, shift](int d) {           /* (dragged: the voice's key shift) */
-            proc.setValue(shift, juce::jlimit(PARAMS[shift].lo, PARAMS[shift].hi, proc.value(shift) + d));
-            touch(shift);
-        };
+    for (int i = 0; i < 8; i++) {
+        key(keyX[i], 8.4f, "", [this, i] { gotoProgram(bank * 8 + i); }, [this, i] { return proc.getCurrentProgram() == bank * 8 + i; });
+        text(juce::String(i + 1), keyX[i], 8.0f, FIGURE, 0.5f);
     }
-    text("CHORD VOICE", 6.32f, 11.6f, GROUP, 2.4f);
-    ink(3.89f, 11.18f, 3.89f, 11.79f);
-    ink(3.89f, 11.79f, 7.77f, 11.79f);
-    ink(7.77f, 11.7f, 7.77f, 11.79f);
+    group("PATCH", (keyX[0] + keyX[7]) * 0.5f, keyX[0] - keyHalf, keyX[7] + keyHalf, 9.1f);
+    unlit(key(21.12f, 8.4f, "", [this] {
+              bank = bank > 0 ? bank - 1 : (proc.programCount() - 1) / 8;
+              message("BANK " + juce::String(bank + 1));
+          }, [] { return false; }))->sign = -1;
+    unlit(key(22.2f, 8.4f, "", [this] {
+              bank = bank < (proc.programCount() - 1) / 8 ? bank + 1 : 0;
+              message("BANK " + juce::String(bank + 1));
+          }, [] { return false; }))->sign = 1;
+    add<BankLabel>(*this)->setBounds(juce::Rectangle<float>(0.85f * P, 0.5f * P).withCentre({gx(21.66f), gy(7.8f)}).toNearestInt());
+    group("BANK", 21.66f, 21.12f - keyHalf, 22.2f + keyHalf, 9.1f);
 
-    key(8.75f, 10.64f, "LOAD", [this] {
+    /* ---- the function keys; HOLD and KEY TRANSPOSE are LEGATO and REST while loading ---- */
+    unlit(key(9.0f, 10.35f, "WRITE", [this] { writeDialog(); }, [] { return false; }));
+    unlit(key(10.08f, 10.35f, "IMPORT", [this] { importPatches(); }, [] { return false; }));
+    key(keyX[0], 10.35f, "LOAD", [this] {
             if (proc.loadingNow.load())
                 proc.command(Am01Processor::C_LOAD, 0);
             else {
@@ -1010,57 +1084,62 @@ void Panel::build()
                 proc.command(Am01Processor::C_LOAD, 1);
             }
         }, [this] { return proc.loadingNow.load(); });
-    mapped(key(9.83f, 10.64f, "PLAY", [toggle] { toggle(P_SEQ_PLAY); },
+    mapped(key(keyX[1], 10.35f, "PLAY", [toggle] { toggle(P_SEQ_PLAY); },
                [this] { return proc.value(P_SEQ_PLAY) != 0 && (proc.beatLed.load() || proc.seqLengthNow.load() == 0); }),
            P_SEQ_PLAY);
-    texts.push_back({"SEQUENCER", juce::Rectangle<float>(gx(8.39f), gy(11.6f) - 0.25f * P, 2.0f * P, 0.5f * P), GROUP, juce::Justification::centredLeft});
-    const char *arpNames[] = {"DOWN", "U&D", "UP"};
+    const char *arpNames[] = {"DOWN", "U & D", "UP"};
     const int arpModes[] = {ARP_DOWN, ARP_UD, ARP_UP};
     for (int i = 0; i < 3; i++) {
         int mode = arpModes[i];
-        mapped(key(11.18f + 1.08f * (float)i, 10.64f, arpNames[i], [this, set, mode] { set(P_ARP, proc.value(P_ARP) == mode ? ARP_OFF : mode); },
+        mapped(key(keyX[2 + i], 10.35f, arpNames[i], [this, set, mode] { set(P_ARP, proc.value(P_ARP) == mode ? ARP_OFF : mode); },
                    is(P_ARP, mode)), P_ARP);
     }
-    mapped(key(14.42f, 10.64f, "2 OCT", [toggle] { toggle(P_ARP_RANGE); }, is(P_ARP_RANGE, 1)), P_ARP_RANGE);
-    mapped(unlit(key(15.5f, 10.64f, "SCALE", [this, set] { set(P_ARP_SCALE, (proc.value(P_ARP_SCALE) + 1) % NSCALE); }, [] { return false; })),
-           P_ARP_SCALE);
-    text("ARPEGGIO", 13.34f, 11.6f, GROUP, 2.0f);
-    mapped(key(16.58f, 10.64f, "HOLD", [this, toggle] {
+    mapped(key(keyX[5], 10.35f, "HOLD", [this, toggle] {
                    if (proc.loadingNow.load())
                        proc.command(Am01Processor::C_LEGATO);
                    else
                        toggle(P_HOLD);
                }, is(P_HOLD, 1)), P_HOLD);
-    text("LEGATO", 16.58f, 11.6f, GROUP);
-    key(17.66f, 10.64f, "", [this] {
+    key(keyX[6], 10.35f, "", [this] {
             if (proc.loadingNow.load())
                 proc.command(Am01Processor::C_REST);
             else
                 proc.command(Am01Processor::C_KEY_TRANSPOSE, proc.keyTransArmed.load() ? 0 : 1);
         }, [this] { return proc.keyTransArmed.load() ? proc.beatLed.load() : proc.keyTransNow.load() != 0; });
-    text("KEY\nTRANSPOSE", 17.66f, 11.19f, LABEL, 1.25f);
-    text("REST", 17.66f, 11.6f, GROUP);
-    ink(8.27f, 11.06f, 8.27f, 11.79f);               /* (the sequencer's bracket: LOAD, on to LEGATO and REST) */
-    ink(8.27f, 11.06f, 8.34f, 11.06f);
-    ink(8.27f, 11.79f, 17.66f, 11.79f);
-    ink(16.58f, 11.71f, 16.58f, 11.79f);
-    ink(17.66f, 11.71f, 17.66f, 11.79f);
-    unlit(key(20.09f, 10.64f, "WRITE", [this] { writeDialog(); }, [] { return false; }));
-    unlit(key(21.17f, 10.64f, "IMPORT", [this] { importPatches(); }, [] { return false; }));
-    pot(proc.param(P_TEMPO), P_TEMPO, 23.0f, 9.88f, 1.3f);
-    text("TEMPO", 23.0f, 11.06f);
+    text("KEY\nTRANSPOSE", keyX[6], 10.902f, LABEL, 1.6f);
+    texts.push_back({"SEQUENCER", juce::Rectangle<float>(gx(keyX[0] - 0.36f), gy(11.43f) - 0.25f * P, 2.0f * P, 0.5f * P), GROUP,
+                     juce::Justification::centredLeft});
+    text("ARPEGGIO", keyX[3], 11.43f, GROUP, 2.0f);
+    text("LEGATO", keyX[5], 11.443f);                /* (second functions: the key labels' size, on SEQUENCER's baseline) */
+    text("REST", keyX[6], 11.443f);
+    ink(keyX[0] - 0.43f, 10.77f, keyX[0] - 0.43f, 11.66f);   /* (the sequencer's bracket: LOAD, on to LEGATO and REST) */
+    ink(keyX[0] - 0.43f, 10.77f, keyX[0] - 0.36f, 10.77f);
+    ink(keyX[0] - 0.43f, 11.66f, keyX[6], 11.66f);
+    ink(keyX[5], 11.6f, keyX[5], 11.66f);
+    ink(keyX[6], 11.6f, keyX[6], 11.66f);
+    mapped(key(21.12f, 10.35f, "2 OCT", [toggle] { toggle(P_ARP_RANGE); }, is(P_ARP_RANGE, 1)), P_ARP_RANGE);
+    mapped(unlit(key(22.2f, 10.35f, "SCALE", [this, set] { set(P_ARP_SCALE, (proc.value(P_ARP_SCALE) + 1) % NSCALE); }, [] { return false; })),
+           P_ARP_SCALE);
+    group("ARP", 21.66f, 21.12f - keyHalf, 22.2f + keyHalf, 11.66f);
+
+    /* ---- TEMPO and VOLUME, in ASSIGN's key columns ---- */
+    pot(proc.param(P_TEMPO), P_TEMPO, assignX + 1.08f, 9.61f, 1.15f);
+    text("TEMPO", assignX + 1.08f, 10.77f);
+    pot(proc.apvts.getParameter("volume"), -1, chordX, 9.61f, 1.15f);
+    text("VOLUME", chordX, 10.77f);
 }
 
 /* ------------------------------------------------------------------------------- painting --- */
 void Panel::paintBackground(juce::Graphics &g, float sc)
 {
     drawPanelFace(g, {EAR, 0.0f, (float)W - 2.0f * EAR, (float)H}, sc);
-    drawRackEar(g, {0.0f, 0.0f, EAR, (float)H});
-    drawRackEar(g, {(float)W - EAR, 0.0f, EAR, (float)H});
+    drawRackEar(g, {0.0f, 0.0f, EAR, (float)H}, sc);
+    drawRackEar(g, {(float)W - EAR, 0.0f, EAR, (float)H}, sc);
     for (size_t i = 0; i < ribbons.size(); i++)
         drawRibbonFrame(g, ribbons[i], i == 0);
+    drawLcdWindow(g, lcd->getBounds().toFloat());
     for (auto &r : rules)
-        drawRule(g, r.l, r.w, col::rule);
+        drawRule(g, r.l, r.w, col::panel.withMultipliedBrightness(0.8f));
     for (auto &l : lines)
         drawRule(g, l.l, l.w, col::legend);
     for (auto &s : slots)
@@ -1073,7 +1152,7 @@ void Panel::paintBackground(juce::Graphics &g, float sc)
         drawLegend(g, t.s, t.r, t.size, t.j);
     g.setColour(col::legend);
     for (auto &ic : icons)
-        drawWaveIcon(g, ic.r, ic.shape, 0.04f * P);
+        drawWaveIcon(g, ic.r, ic.shape, ic.thick);
     drawLogo(g, logo, sc);
 }
 
@@ -1111,6 +1190,7 @@ void Panel::timerCallback()
 Am01Editor::Am01Editor(Am01Processor &p) : AudioProcessorEditor(&p), proc(p), panel(p)
 {
     addAndMakeVisible(panel);
+    addChildComponent(tooltips);                 /* (after the panel: the snapshot finds the panel first) */
     panel.setBounds(0, 0, Am01Panel::W, Am01Panel::H);
     const double W = Am01Panel::W, H = Am01Panel::H;
     /* the window: never larger than the screen it opens on; the first time as large as it comfortably allows, after

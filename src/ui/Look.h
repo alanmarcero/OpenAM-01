@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (FAKE5), AM-01 changes Alan Marcero */
-/* OpenAM-01's look: the SH-01A's own face on a rack front between brushed aluminium ears. A warm olive-grey metal panel
+/* OpenAM-01's look: the SH-01A's own face on a rack front between two ears. A warm olive-grey metal panel
  * lit from the top left, ruled title cells, off-white legends in a Helvetica Bold twin, long-throw sliders with green
  * and orange stripes, smooth matte black knobs with orange pointers, satin silver keys with red LEDs, slide switches
  * (black toggles, spun aluminium caps), two ribbons with light pipes, the name in square dots and a backlit dot-matrix
@@ -15,12 +15,14 @@ inline float printScale = 1.0f;
 inline float legendSize(float s) { return printScale > 1.0f ? juce::jmax(s * printScale, juce::jmin(14.5f, s * 1.5f)) : s; }
 namespace col
 {
-/* panel: the face, the one colour a PANEL COLOUR choice would change (its rules and bevels follow it) */
-const juce::Colour panel{0xff716f62}, legend{0xffe3e3de}, slot{0xff13120e}, cap{0xff262420}, capTop{0xff35332e},
+/* the SH-01A's colours, grey, red and blue, in panelcolour::NAMES's order */
+const juce::Colour faces[] = {juce::Colour(0xff716f62), juce::Colour(0xff8b3b37), juce::Colour(0xff36688a)};
+/* panel: the face shown (PANEL COLOUR); its rules, ears and ribbon bezels follow it */
+inline juce::Colour panel = faces[0];
+const juce::Colour legend{0xffe3e3de}, slot{0xff13120e}, cap{0xff262420}, capTop{0xff35332e},
     green{0xff7cba62}, orange{0xffd4763a}, knob{0xff33322d}, knobSide{0xff1e1d1a}, pointer{0xffd8803f}, key{0xffcdccc5},
-    ledOff{0xff2a1c19}, red{0xfff0301c}, pad{0xff42413d}, pipe{0xffa8b0e6}, metal{0xffc4c1ba}, dots{0xffc2c1b7},
-    ledCore{0xffffb06a}, digits{0xff1c0a0a}, lcdInk{0xffff5a26}, lcdGlass{0xff0b0807}, alu{0xffb9bcbf},
-    rule{panel.withMultipliedBrightness(0.8f)};
+    ledOff{0xff2e1f1c}, red{0xfff0301c}, pad{0xff42413d}, pipe{0xffa8b0e6}, metal{0xffc4c1ba}, dots{0xffb8b7ad},
+    ledCore{0xffffb06a}, digits{0xff1c0a0a}, lcdInk{0xffff8a30}, lcdGlass{0xff0b0807};
 }
 
 enum class Face { label, title };   /* label: the menus' Fira Sans; title: the panel's print, Public Sans Bold */
@@ -65,11 +67,11 @@ void drawRule(juce::Graphics &, juce::Line<float> l, float width, juce::Colour c
 void drawPanelFace(juce::Graphics &, juce::Rectangle<float> r, float sc);
 void drawScrew(juce::Graphics &, juce::Point<float> c, float r);
 /* the wave symbols (0 triangle, 1 sawtooth, 2 reverse sawtooth, 3 square, 4 random, 5 sine, 6 narrow pulse, 7 noise,
- * 8 envelope, 9 gate, 10 one ramp, 11 pulse width, 12 a flat sign) */
+ * 8 envelope, 9 gate, 10 one ramp, 11 pulse width) */
 void drawWaveIcon(juce::Graphics &, juce::Rectangle<float> r, int shape, float thick = 1.3f);
 
-/* a rack ear: brushed aluminium, two oval slots with their screws */
-void drawRackEar(juce::Graphics &, juce::Rectangle<float> r);
+/* a rack ear: the face's metal, two oblong slots with chrome screws (sc: as drawPanelFace's) */
+void drawRackEar(juce::Graphics &, juce::Rectangle<float> r, float sc);
 /* a slider's slot (drawn with the panel), and its cap at pos 0..1 on travel (its top the 10 line, its bottom the 0,
  * its width the cap's); no stripe: a bender's small plain cap */
 void drawSliderSlot(juce::Graphics &, juce::Rectangle<float> slot);
@@ -82,9 +84,11 @@ void drawMetalSwitch(juce::Graphics &, juce::Rectangle<float> r, int n, int pos)
  * soft glow, the unlit ones in their own colour (an LCD's ghost grid) */
 void drawDotMatrix(juce::Graphics &, juce::Rectangle<float> r, const juce::StringArray &lines, int cols, juce::Colour lit,
                    juce::Colour unlit);
-/* the backlit LCD in its window r: two lines of twenty characters */
-void drawLcd(juce::Graphics &, juce::Rectangle<float> r, const juce::String &line1, const juce::String &line2);
-/* a ribbon's frame r (drawn with the panel; centre: a mark at its middle, the pitch ribbon's), and its light pipe lit
+/* the backlit LCD in r: its bezel and glass (drawn with the panel), and two lines of twenty characters (pointedAt: the
+ * mouse over it, its lip a little brighter) */
+void drawLcdWindow(juce::Graphics &, juce::Rectangle<float> r);
+void drawLcd(juce::Graphics &, juce::Rectangle<float> r, const juce::String &line1, const juce::String &line2, bool pointedAt);
+/* a ribbon's frame r (drawn with the panel; centre: marks at its middle, the pitch ribbon's), and its light pipe lit
  * where it is held (v 0..1) */
 void drawRibbonFrame(juce::Graphics &, juce::Rectangle<float> r, bool centre);
 void drawRibbon(juce::Graphics &, juce::Rectangle<float> r, float v, bool touched);

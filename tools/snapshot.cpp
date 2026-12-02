@@ -7,9 +7,11 @@
  *   - a MIDI program change plays the new patch at once, and the host's program follows;
  *   - PREV and NEXT go round every patch and across the banks;
  *   - every fader dragged up with the left button moves its parameter.
- *   OpenAm01Shot out.png [scale] [program] [lit]
+ *   OpenAm01Shot out.png [scale] [program] [lit] [grey|red|blue]
  * scale: the editor is W x H times scale (0.75: the default window). The picture is 1:1.
- * lit: keys and LEDs lit, a touched control on the LCD. */
+ * lit: keys and LEDs lit, a touched control on the LCD, C2 held. The colour: grey when omitted; the saved choice
+ * stays. */
+#include "PanelColour.h"
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "WindowSize.h"
@@ -101,6 +103,7 @@ int main(int argc, char **argv)
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
     ed->setSize((int)std::lround(Am01Panel::W * scale), (int)std::lround(Am01Panel::H * scale));
     if (auto *panel = dynamic_cast<Am01Panel *>(ed->getChildComponent(0))) {
+        panel->setPanelColour(juce::jmax(0, panelcolour::NAMES.indexOf(argc > 5 ? argv[5] : "GREY", true)));
         const int last = proc.programCount() - 1;
         proc.setCurrentProgram(0);
         panel->stepPatch(-1);
@@ -122,6 +125,14 @@ int main(int argc, char **argv)
             proc.setValue(am::P_CHORD2, 1);
             proc.lfoNow = 1.0f;                  /* (the LFO's top; no block runs after this) */
             panel->touch(am::P_VCF_FREQ);
+            int ribbons = 0;                     /* (C2 held at 70%, its pipe lit) */
+            for (auto *k : panel->getChildren())
+                if (juce::String(typeid(*k).name()).contains("Ribbon") && ++ribbons == 2) {
+                    const juce::Point<float> at((float)k->getWidth() * 0.5f, (float)k->getHeight() * 0.3f);
+                    const auto now = juce::Time::getCurrentTime();
+                    k->mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), at, {}, 0.0f, 0, 0, 0, 0, k, k, now, at, now, 1,
+                                                  false));
+                }
         }
     }
     auto parts = [&ed] {
