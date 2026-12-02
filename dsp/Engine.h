@@ -72,6 +72,7 @@ private:
         float pitch = 60.0f, target = 60.0f;         /* the VCO's note now, where portamento takes it */
         float glide = 0.0f;                          /* portamento's coefficient a chunk (0: there at once) */
         float detPos = 0.0f;                         /* -1..1: UNISON's normalised spread (scaled by P_UNISON_DETUNE) */
+        float panPos = 0.0f;                         /* -1..1: UNISON's stereo pan position (scaled by P_UNISON_SPREAD) */
         float gain = 1.0f;                           /* per-voice level scaling (unison stacks) */
         float ph = 0.0f, sub = 1.0f;                 /* the VCO's phase, the sub's level */
         int subN = 0;                                /* the sub's count of VCO cycles (the two-octave ones) */
@@ -79,12 +80,13 @@ private:
         float env = 0.0f, amp = 0.0f;                /* the ADSR, the GATE's level */
         uint8_t stage = 0;
         float f[4] = {}, ffb = 0.0f;
+        float hp1 = 0.0f, hp2 = 0.0f;
         HalfBand os1, os2;
-        float sm[8] = {};
+        float sm[12] = {};
         bool smOk = false;
         float fade = 1.0f;                           /* (taken while it sounds: out quickly, then the new note) */
         int pendNote = -1, pendKey = -1;
-        float pendDetPos = 0.0f, pendGain = 1.0f;
+        float pendDetPos = 0.0f, pendPanPos = 0.0f, pendGain = 1.0f;
         bool pendGlide = false;
         float drift = 0.0f, driftTo = 0.0f, own = 0.0f, pinkA = 0.0f, pinkB = 0.0f;
         int driftN = 0;
@@ -138,11 +140,11 @@ private:
     void polyOn(int key, int note);
     void polyOff(int key);
     /* cont: the voice goes on legato (no new attack, unless GATE+TRIG); glide: portamento from where it was */
-    void startVoice(Voice &v, int key, int note, float detPos, float gain, bool cont, bool glide, bool allowRetrig = true);
+    void startVoice(Voice &v, int key, int note, float detPos, float panPos, float gain, bool cont, bool glide, bool allowRetrig = true);
     void retrigger(Voice &v);
     void release(Voice &v);
     int pickPolyVoices(int key, int note, int count, int limit, int *out);
-    int stackNotes(int note, int *notes, float *detPos) const;
+    int stackNotes(int note, int *notes, float *detPos, float *panPos) const;
     void lineTo(int note);                           /* the arpeggio's or sequencer's note now (-1: none) */
     bool arpActive() const { return P[P_ARP] != ARP_OFF && !P[P_SEQ_PLAY] && (arpN >= 2 || (arpLatched && arpN > 0)); }
     void arpRebuild();

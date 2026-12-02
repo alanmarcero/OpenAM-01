@@ -184,7 +184,7 @@ int main(int argc, char **argv)
             moved += changed() ? 1 : 0;
         }
         std::printf("  left drags on %d faders: %d moved their parameter\n", n, moved);
-        check(n == 19 && moved == n, "every fader moves its parameter");
+        check(n == 20 && moved == n, "every fader moves its parameter");
     }
     ed.reset();
     if (sizeSaved)

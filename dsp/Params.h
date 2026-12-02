@@ -40,11 +40,11 @@ enum Param {
     NPATCH,
     /* the performance */
     P_ARP = NPATCH, P_ARP_RANGE, P_ARP_SCALE, P_TEMPO, P_HOLD, P_SEQ_PLAY, P_OCTAVE, P_TUNE, P_VOICES, P_HOST_SYNC, P_QUALITY,
-    P_UNISON_VOICES, P_UNISON_DETUNE, P_UNISON_POLY,
+    P_UNISON_VOICES, P_UNISON_DETUNE, P_UNISON_POLY, P_UNISON_SPREAD, P_VCF_HPF,
     NPARAM
 };
 
-enum Kind : uint8_t { K_NUM, K_SIGNED, K_CHOICE, K_BPM, K_CENTS };
+enum Kind : uint8_t { K_NUM, K_SIGNED, K_CHOICE, K_BPM, K_CENTS, K_PCT };
 
 struct ParamDef {
     const char *id;     /* the host's id (stable: saved projects) */

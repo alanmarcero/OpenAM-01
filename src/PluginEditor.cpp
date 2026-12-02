@@ -898,18 +898,18 @@ void Panel::build()
     rule(0.0f, 0.0f, edge, 0.0f);
     rule(0.0f, 0.75f, edge, 0.75f);
     rule(0.0f, 5.5f, edge, 5.5f);
-    for (float x : {1.42f, 6.21f, 10.92f, 15.56f, 16.98f, 20.72f, 21.26f})
+    for (float x : {1.42f, 6.21f, 10.92f, 16.52f, 17.94f, 21.68f})
         rule(x, 0.0f, x, 0.75f);
-    for (float x : {1.42f, 6.21f, 10.92f, 15.92f, 20.72f})
+    for (float x : {1.42f, 6.21f, 10.92f, 16.88f, 21.68f})
         rule(x, 0.75f, x, 5.5f);
-    rule(16.63f, 0.75f, 16.63f, 4.25f);              /* (VCA | ENV: below it, GATE's bracket) */
-    rule(15.92f, 3.12f, 16.63f, 3.12f);              /* (VCA over the ENV trigger) */
+    rule(17.59f, 0.75f, 17.59f, 4.25f);              /* (VCA | ENV: below it, GATE's bracket) */
+    rule(16.88f, 3.12f, 17.59f, 3.12f);              /* (VCA over the ENV trigger) */
     rule(0.0f, 0.0f, 0.0f, 7.62f);                   /* (the LFO cell's left rule, on down round WAVE FORM) */
     rule(0.0f, 7.62f, 2.62f, 7.62f);
     rule(2.62f, 5.5f, 2.62f, 7.62f);
-    const char *names[] = {"LFO", "VCO", "SOURCE MIXER", "VCF", "VCA", "ENV", "", "ASSIGN"};
-    const float cells[] = {0.0f, 1.42f, 6.21f, 10.92f, 15.56f, 16.98f, 20.72f, 21.26f, edge};
-    for (int i = 0; i < 8; i++)
+    const char *names[] = {"LFO", "VCO", "SOURCE MIXER", "VCF", "VCA", "ENV", "ASSIGN"};
+    const float cells[] = {0.0f, 1.42f, 6.21f, 10.92f, 16.52f, 17.94f, 21.68f, edge};
+    for (int i = 0; i < 7; i++)
         titles.push_back({names[i], juce::Rectangle<float>::leftTopRightBottom(gx(cells[i]), gy(0.0f), gx(cells[i + 1]), gy(0.75f)), 0.0f,
                           juce::Justification::centred});
 
@@ -960,35 +960,37 @@ void Panel::build()
     scale({10.4f}, false, 0.12f, 0.17f);
 
     /* ---- VCF ---- */
-    const char *vcfNames[] = {"FREQ", "RES", "ENV", "MOD", "KYBD"};
-    const float vcfX[] = {11.4f, 12.39f, 13.4f, 14.4f, 15.41f};
-    for (int i = 0; i < 5; i++)
-        fader(P_VCF_FREQ + i, vcfX[i], col::orange, vcfNames[i]);
-    scale({11.4f, 12.39f, 13.4f, 14.4f, 15.41f}, false, 0.17f, 0.17f);
+    const int vcfParams[] = {P_VCF_FREQ, P_VCF_RES, P_VCF_ENV, P_VCF_MOD, P_VCF_KYBD, P_VCF_HPF};
+    const char *vcfNames[] = {"FREQ", "RES", "ENV", "MOD", "KYBD", "HPF"};
+    const float vcfX[] = {11.4f, 12.39f, 13.38f, 14.37f, 15.36f, 16.35f};
+    for (int i = 0; i < 6; i++)
+        fader(vcfParams[i], vcfX[i], col::orange, vcfNames[i]);
+    scale({11.4f, 12.39f, 13.38f, 14.37f, 15.36f, 16.35f}, false, 0.17f, 0.17f);
 
     /* ---- VCA (ENV top, GATE) over the ENV trigger (GATE+TRIG top, GATE, LFO), as on the SH-01A ---- */
-    icon(8, 16.275f, 1.52f, 0.32f, 0.18f);
-    text("ENV", 16.275f, 1.77f);
-    slide(P_VCA_MODE, 16.275f, 2.22f, false, {}, {{1.77f, VM_ENV}, {2.92f, VM_GATE}});
-    icon(9, 16.275f, 2.67f, 0.32f, 0.16f);
-    text("GATE", 16.275f, 2.92f, LABEL, 0.68f);
-    text("GATE\n+\nTRIG", 16.275f, 3.554f, LABEL, 0.68f);
-    slide(P_ENV_TRIG, 16.275f, 4.38f, false, {}, {{3.554f, ET_GATE_TRIG}, {4.94f, ET_LFO}, {5.2f, ET_GATE}});
-    text("LFO", 16.275f, 4.94f);
-    ink(16.55f, 4.38f, 16.55f, 5.06f);
-    ink(16.5f, 4.38f, 16.55f, 4.38f);
-    text("GATE", 16.44f, 5.2f);                      /* (clear of the A cap and its shadow) */
+    const float vcaX = 17.235f;
+    icon(8, vcaX, 1.52f, 0.32f, 0.18f);
+    text("ENV", vcaX, 1.77f);
+    slide(P_VCA_MODE, vcaX, 2.22f, false, {}, {{1.77f, VM_ENV}, {2.92f, VM_GATE}});
+    icon(9, vcaX, 2.67f, 0.32f, 0.16f);
+    text("GATE", vcaX, 2.92f, LABEL, 0.68f);
+    text("GATE\n+\nTRIG", vcaX, 3.554f, LABEL, 0.68f);
+    slide(P_ENV_TRIG, vcaX, 4.38f, false, {}, {{3.554f, ET_GATE_TRIG}, {4.94f, ET_LFO}, {5.2f, ET_GATE}});
+    text("LFO", vcaX, 4.94f);
+    ink(17.51f, 4.38f, 17.51f, 5.06f);
+    ink(17.46f, 4.38f, 17.51f, 4.38f);
+    text("GATE", 17.4f, 5.2f);                       /* (clear of the A cap and its shadow) */
 
     /* ---- ENV ---- */
     const char *envNames[] = {"A", "D", "S", "R"};
-    const float envX[] = {17.11f, 18.11f, 19.1f, 20.1f};
+    const float envX[] = {18.07f, 19.07f, 20.06f, 21.06f};
     for (int i = 0; i < 4; i++)
         fader(P_ENV_A + i, envX[i], col::orange, envNames[i]);
-    scale({17.11f, 18.11f, 19.1f, 20.1f}, false, 0.17f, 0.27f, 1);
+    scale({18.07f, 19.07f, 20.06f, 21.06f}, false, 0.17f, 0.27f, 1);
 
     /* ---- ASSIGN: the assign mode; CHORD's voices on a bracket from CHORD ---- */
     const char *assignNames[] = {"MONO", "UNISON", "POLY", "CHORD"};
-    const float assignX = (21.26f + edge) * 0.5f - 1.62f, chordX = assignX + 3.24f;   /* (the keys centred in the cell) */
+    const float assignX = (21.68f + edge) * 0.5f - 1.62f, chordX = assignX + 3.24f;   /* (the keys centred in the cell) */
     for (int i = 0; i < NASSIGN; i++)
         mapped(key(assignX + 1.08f * (float)i, 1.98f, assignNames[i], [set, i] { set(P_ASSIGN, i); }, is(P_ASSIGN, i)), P_ASSIGN);
     for (int v = 0; v < 3; v++) {
@@ -1047,8 +1049,8 @@ void Panel::build()
         ->setBounds(juce::Rectangle<float>(1.84f * P, 1.84f * P).withCentre({gx(17.22f), gy(6.445f)}).toNearestInt());
     text("VALUE", 17.22f, 7.255f);
     logo = juce::Rectangle<float>(5.6f * P, 60.0f).withCentre({gx(21.0f), gy(6.455f)});
-    pot(proc.param(P_TUNE), P_TUNE, assignX + 2.16f, 6.505f, 0.88f);
-    text("TUNE", assignX + 2.16f, 5.735f);
+    pot(proc.param(P_TUNE), P_TUNE, 24.82f, 6.505f, 0.88f);
+    text("TUNE", 24.82f, 5.735f);
 
     /* ---- the patch keys under the display: PREV, NEXT, 1-8 over the function keys, BANK - and + ---- */
     const float keyX[] = {11.38f, 12.46f, 13.76f, 14.84f, 15.92f, 17.22f, 18.52f, 19.82f};
@@ -1124,14 +1126,16 @@ void Panel::build()
            P_ARP_SCALE);
     group("ARP", 21.66f, 21.12f - keyHalf, 22.2f + keyHalf, 11.66f);
 
-    /* ---- UNISON: poly unison key, voice count (2-24), detune (0-50 ct) ---- */
-    const float uniX0 = 23.45f - keyHalf, uniX1 = 26.22f + 0.45f, uniMid = (uniX0 + uniX1) * 0.5f;
-    mapped(key(23.45f, 8.4f, "", [toggle] { toggle(P_UNISON_POLY); }, is(P_UNISON_POLY, 1)), P_UNISON_POLY);
-    text("POLY", 23.45f, 8.88f, LABEL, 1.1f);
-    pot(proc.param(P_UNISON_VOICES), P_UNISON_VOICES, 24.82f, 8.15f, 0.82f);
-    text("VOICES", 24.82f, 8.88f, LABEL, 1.3f);
-    pot(proc.param(P_UNISON_DETUNE), P_UNISON_DETUNE, 26.22f, 8.15f, 0.82f);
-    text("DETUNE", 26.22f, 8.88f, LABEL, 1.3f);
+    /* ---- UNISON: poly unison key, voice count (2-24), detune (0-50 ct), stereo pan spread (0-100%) ---- */
+    const float uniX0 = 23.12f - keyHalf, uniX1 = 26.44f + 0.44f, uniMid = (uniX0 + uniX1) * 0.5f;
+    mapped(key(23.12f, 8.4f, "", [toggle] { toggle(P_UNISON_POLY); }, is(P_UNISON_POLY, 1)), P_UNISON_POLY);
+    text("POLY", 23.12f, 8.88f, LABEL, 0.9f);
+    pot(proc.param(P_UNISON_VOICES), P_UNISON_VOICES, 24.12f, 8.15f, 0.72f);
+    text("VOICES", 24.12f, 8.88f, LABEL, 1.1f);
+    pot(proc.param(P_UNISON_DETUNE), P_UNISON_DETUNE, 25.28f, 8.15f, 0.72f);
+    text("DETUNE", 25.28f, 8.88f, LABEL, 1.1f);
+    pot(proc.param(P_UNISON_SPREAD), P_UNISON_SPREAD, 26.44f, 8.15f, 0.72f);
+    text("SPREAD", 26.44f, 8.88f, LABEL, 1.1f);
     ink(uniX0, 9.1f, uniX1, 9.1f);
     ink(uniX0, 9.02f, uniX0, 9.1f);
     ink(uniX1, 9.02f, uniX1, 9.1f);

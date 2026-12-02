@@ -228,6 +228,41 @@ int main(int argc, char **argv)
         e.setParam(P_HOLD, 0);
         play(e, 48000.0f, 1.0f);
         CHECK(e.voicesSounding() == 0, "POLY UNISON HOLD off: %d voices hang", e.voicesSounding());
+
+        /* unison pan spread: mono at 0%, wide stereo at 100% */
+        auto stereoDiff = [](int spread) {
+            Engine en;
+            en.prepare(48000.0);
+            en.setPatch(patchWith({{P_ASSIGN, AS_UNISON}}));
+            en.setParam(P_UNISON_VOICES, 8);
+            en.setParam(P_UNISON_DETUNE, 20);
+            en.setParam(P_UNISON_SPREAD, spread);
+            en.noteOn(60);
+            std::vector<float> L(4800), R(4800);
+            en.render(L.data(), R.data(), (int)L.size());
+            float diff = 0.0f;
+            for (size_t i = 0; i < L.size(); i++)
+                diff = std::max(diff, std::fabs(L[i] - R[i]));
+            return diff;
+        };
+        CHECK(stereoDiff(0) < 1e-6f, "UNISON spread 0%% is not mono");
+        CHECK(stereoDiff(100) > 0.05f, "UNISON spread 100%% is not stereo");
+
+        /* high-pass filter: cuts low end when raised, resets to 0 on preset load */
+        auto lowRms = [](int hpf) {
+            Engine en;
+            en.prepare(48000.0);
+            en.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_MIX_SAW, 255}, {P_VCF_FREQ, 100}}));
+            en.setParam(P_VCF_HPF, hpf);
+            en.noteOn(36);
+            return play(en, 48000.0f, 0.25f);
+        };
+        Stats hpfOff = lowRms(0), hpfHigh = lowRms(220);
+        CHECK(!hpfHigh.nan && hpfHigh.peak < 1.6f && hpfHigh.rms < hpfOff.rms * 0.4f,
+              "VCF HPF does not attenuate low end (off %.4f, high %.4f)", hpfOff.rms, hpfHigh.rms);
+        e.setParam(P_VCF_HPF, 180);
+        e.setPatch(FACTORY[0]);
+        CHECK(e.param(P_VCF_HPF) == 0, "setPatch does not reset VCF HPF to 0 (%d)", e.param(P_VCF_HPF));
     }
 
     /* MONO: the last key sounds, and letting it go goes back to the one still held */

@@ -61,16 +61,29 @@ const float *blepTables()
 namespace
 {
 enum { K_STACK = 1000 };                     /* the key of the stack: MONO, UNISON, CHORD and the line */
-enum { SM_INC, SM_PW, SM_GP, SM_GS, SM_GB, SM_GN, SM_CUT, SM_RES, NSM };
+enum { SM_INC, SM_PW, SM_GP, SM_GS, SM_GB, SM_GN, SM_CUT, SM_RES, SM_HPF, SM_PANL, SM_PANR, NSM };
+static_assert(NSM <= 12, "Voice::sm too small");
 constexpr float VOICE_GAIN = 0.4f;           /* a sawtooth through the open filter about -14 dB */
+constexpr float SQRT2 = 1.41421356f;
 const float STEPS_PER_BEAT[NSCALE] = {1, 2, 3, 4, 6, 8};
 
 inline float unisonPos(int j, int n) { return n > 1 ? 2.0f * (float)j / (float)(n - 1) - 1.0f : 0.0f; }
+inline float unisonPan(int j, int n)
+{
+    if (n <= 1)
+        return 0.0f;
+    const int half = n / 2;
+    if ((n & 1) && j == half)
+        return 0.0f;
+    const int rank = j < half ? j : (n - 1 - j);
+    const float mag = (float)(half - rank) / (float)half;
+    return ((j < half) != ((rank & 1) != 0)) ? -mag : mag;
+}
 inline float unisonGain(int n, bool poly)
 {
     if (n <= 1)
         return 1.0f;
-    return minf(1.0f, (poly ? 1.41421356f : 2.0f) / std::sqrt((float)n));
+    return minf(1.0f, (poly ? SQRT2 : 2.0f) / std::sqrt((float)n));
 }
 
 inline float unit(int v) { return (float)v * (1.0f / 255.0f); }
@@ -134,6 +147,7 @@ void Engine::setPatch(const Program &p)
     bool assign = p.p[P_ASSIGN] != P[P_ASSIGN];
     for (int i = 0; i < NPATCH; i++)
         P[i] = (int16_t)clampf((float)p.p[i], (float)PARAMS[i].lo, (float)PARAMS[i].hi);
+    P[P_VCF_HPF] = 0;
     if (assign)
         allOff();
 }
@@ -274,7 +288,7 @@ void Engine::keyUp(int note)
     monoTo(nKeys > 0 ? keys[nKeys - 1] : -1, true);
 }
 
-int Engine::stackNotes(int note, int *notes, float *detPos) const
+int Engine::stackNotes(int note, int *notes, float *detPos, float *panPos) const
 {
     switch (P[P_ASSIGN]) {
     case AS_UNISON: {
@@ -282,23 +296,27 @@ int Engine::stackNotes(int note, int *notes, float *detPos) const
         for (int j = 0; j < n; j++) {
             notes[j] = note;
             detPos[j] = unisonPos(j, n);
+            panPos[j] = unisonPan(j, n);
         }
         return n;
     }
     case AS_CHORD: {
         int n = 0;
         notes[n] = note;                         /* voice 1: always the key */
-        detPos[n++] = 0.0f;
+        detPos[n] = 0.0f;
+        panPos[n++] = 0.0f;
         for (int k = 0; k < 3; k++)
             if (P[P_CHORD2 + 2 * k]) {
                 notes[n] = std::min(127, std::max(0, note + P[P_SHIFT2 + 2 * k]));
-                detPos[n++] = 0.0f;
+                detPos[n] = 0.0f;
+                panPos[n++] = 0.0f;
             }
         return n;
     }
     default:
         notes[0] = note;
         detPos[0] = 0.0f;
+        panPos[0] = 0.0f;
         return 1;
     }
 }
@@ -306,8 +324,8 @@ int Engine::stackNotes(int note, int *notes, float *detPos) const
 void Engine::monoTo(int note, bool legato, bool allowRetrig)
 {
     int notes[MAXV];
-    float detPos[MAXV];
-    const int n = note < 0 ? 0 : stackNotes(note, notes, detPos);
+    float detPos[MAXV], panPos[MAXV];
+    const int n = note < 0 ? 0 : stackNotes(note, notes, detPos, panPos);
     const float gain = P[P_ASSIGN] == AS_UNISON ? unisonGain(n, false) : 1.0f;
     const int pm = P[P_PORTA_MODE];
     for (int j = 0; j < MAXV; j++) {
@@ -319,7 +337,7 @@ void Engine::monoTo(int note, bool legato, bool allowRetrig)
             continue;
         }
         const bool cont = legato && mine;
-        startVoice(v, K_STACK, notes[j], detPos[j], gain, cont, pm == PM_ON || (pm == PM_AUTO && cont), allowRetrig);
+        startVoice(v, K_STACK, notes[j], detPos[j], panPos[j], gain, cont, pm == PM_ON || (pm == PM_AUTO && cont), allowRetrig);
     }
     if (note >= 0)
         lastPitch = (float)note;
@@ -342,10 +360,12 @@ void Engine::polyOn(int key, int note)
     for (int j = 0; j < got; j++) {
         Voice &v = V[chosen[j]];
         const float detPos = unisonPos(j, got);
+        const float panPos = unisonPan(j, got);
         if (v.stage != ES_IDLE && v.level > 0.001f && v.key != key && v.note != note) {
             v.pendNote = note;                   /* taken while it sounds: out in 4.5 ms, then this note */
             v.pendKey = key;
             v.pendDetPos = detPos;
+            v.pendPanPos = panPos;
             v.pendGain = gain;
             v.pendGlide = glide;
             v.gate = false;
@@ -354,7 +374,7 @@ void Engine::polyOn(int key, int note)
                 v.fade = 0.9999f;
             continue;
         }
-        startVoice(v, key, note, detPos, gain, false, glide);
+        startVoice(v, key, note, detPos, panPos, gain, false, glide);
         v.age = noteAge;
     }
     lastPitch = (float)note;
@@ -435,12 +455,13 @@ int Engine::pickPolyVoices(int key, int note, int count, int limit, int *out)
     return found;
 }
 
-void Engine::startVoice(Voice &v, int key, int note, float detPos, float gain, bool cont, bool glide, bool allowRetrig)
+void Engine::startVoice(Voice &v, int key, int note, float detPos, float panPos, float gain, bool cont, bool glide, bool allowRetrig)
 {
     const float from = v.used ? v.pitch : lastPitch;
     v.key = key;
     v.note = note;
     v.detPos = detPos;
+    v.panPos = panPos;
     v.gain = gain;
     v.target = (float)note;
     v.gate = true;
@@ -458,6 +479,7 @@ void Engine::startVoice(Voice &v, int key, int note, float detPos, float gain, b
     if (v.stage == ES_IDLE) {
         v.env = 0.0f;
         v.amp = 0.0f;
+        v.hp1 = v.hp2 = 0.0f;
         v.smOk = false;
     }
     retrigger(v);
@@ -718,6 +740,12 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     tgt[SM_GN] = 0.6f * unit(P[P_MIX_NOISE]);
     tgt[SM_CUT] = oct0;
     tgt[SM_RES] = 1.22f * std::pow(unit(P[P_VCF_RES]), 1.2f);
+    const float hpfAmt = unit(P[P_VCF_HPF]);
+    tgt[SM_HPF] = hpfAmt;
+    const float pan = v.panPos * (float)P[P_UNISON_SPREAD] * 0.01f;
+    const float panAng = (pan + 1.0f) * (PI * 0.25f);
+    tgt[SM_PANL] = pan == 0.0f ? 1.0f : std::cos(panAng) * SQRT2;
+    tgt[SM_PANR] = pan == 0.0f ? 1.0f : std::sin(panAng) * SQRT2;
     if (!v.smOk) {
         std::memcpy(v.sm, tgt, sizeof tgt);
         v.smOk = true;
@@ -728,6 +756,12 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         stp[i] = (tgt[i] - v.sm[i]) * (1.0f / (float)CH);
         v.sm[i] = tgt[i];
     }
+    const bool hpfOn = tgt[SM_HPF] > 0.0f || cur[SM_HPF] > 0.0f;
+    const float hpg = hpfOn ? std::tan(minf(PI * 20.0f * fexp2(maxf(hpfAmt, cur[SM_HPF]) * 7.643856f) * isr, 1.3f)) : 0.0f;
+    const float hpa1 = hpfOn ? 1.0f / (1.0f + hpg * (hpg + SQRT2)) : 0.0f;
+    const float hpa2 = hpg * hpa1, hpa3 = hpg * hpa2;
+    if (!hpfOn)
+        v.hp1 = v.hp2 = 0.0f;
     /* the ADSR's and the GATE's speeds */
     const float S = unit(P[P_ENV_S]);
     const float kA = coef(attackSec(P[P_ENV_A]), sr, 1.609f), kD = coef(decaySec(P[P_ENV_D]), sr, 4.6f),
@@ -782,7 +816,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
                 v.key = -1;
                 if (v.pendNote >= 0) {
                     const int n = v.pendNote, k = v.pendKey;
-                    startVoice(v, k, n, v.pendDetPos, v.pendGain, false, v.pendGlide);
+                    startVoice(v, k, n, v.pendDetPos, v.pendPanPos, v.pendGain, false, v.pendGlide);
                 }
                 continue;
             }
@@ -829,10 +863,18 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         }
         float y = os == 4 ? v.os1.down(v.os2.down(yos[0], yos[1]), v.os2.down(yos[2], yos[3]))
                           : os == 2 ? v.os1.down(yos[0], yos[1]) : yos[0];
+        if (hpfOn && cur[SM_HPF] > 0.0f) {
+            const float v3 = y - v.hp2;
+            const float v1 = hpa1 * v.hp1 + hpa2 * v3;
+            const float v2 = v.hp2 + hpa2 * v.hp1 + hpa3 * v3;
+            v.hp1 = 2.0f * v1 - v.hp1;
+            v.hp2 = 2.0f * v2 - v.hp2;
+            y += (y - SQRT2 * v1 - v2 - y) * minf(1.0f, cur[SM_HPF] * 16.0f);
+        }
         float out = softT(y * 0.9f) * (1.0f / 0.9f) * vca * VOICE_GAIN * v.gain;
         lvl = maxf(lvl, vca);
-        Lo[s] += out;
-        Ro[s] += out;
+        Lo[s] += out * cur[SM_PANL];
+        Ro[s] += out * cur[SM_PANR];
     }
     v.level = lvl;
     /* finished: the VCA closed, its key let go */
@@ -844,6 +886,8 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     for (float &f : v.f)
         f = flushDn(f);
     v.ffb = flushDn(v.ffb);
+    v.hp1 = flushDn(v.hp1);
+    v.hp2 = flushDn(v.hp2);
     v.pinkA = flushDn(v.pinkA);
     v.pinkB = flushDn(v.pinkB);
     v.os1.flush();

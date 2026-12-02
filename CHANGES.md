@@ -3,6 +3,12 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.5.0
+- Unison stereo pan spread (SPREAD knob in UNISON, 0–100%, default 0%): spreads unison voices symmetrically left and
+  right with alternating detune pairs and constant-power panning, updating live while notes are held.
+- High-pass filter (HPF slider in VCF, 0–255, default 0): 12 dB/oct Butterworth high-pass (20 Hz to 4 kHz), bypassed at
+  0 and reset to 0 on preset load while saved with DAW projects.
+
 ## 0.4.0
 - Variable unison voice count from 2 to 24 voices (VOICES knob in the new UNISON panel section; defaults to 4).
 - Adjustable unison detune from 0 to 50 cents (DETUNE knob; defaults to 11 cents, updates live while notes are held).

@@ -82,6 +82,8 @@ const ParamDef PARAMS[NPARAM] = {
     {"unison_voices", "Unison Voices", nullptr, 2, 24, 4, K_NUM, nullptr},
     {"unison_detune", "Unison Detune", nullptr, 0, 50, 11, K_CENTS, nullptr},
     C("unison_poly", "Unison Mode", nullptr, 2, 0, UNISONMODE),
+    {"unison_spread", "Unison Spread", nullptr, 0, 100, 0, K_PCT, nullptr},
+    N("vcf_hpf", "VCF HPF", nullptr, 0),
 };
 
 void paramText(int p, int v, char *out, int n)
@@ -92,6 +94,7 @@ void paramText(int p, int v, char *out, int n)
     case K_CHOICE: std::snprintf(out, (size_t)n, "%s", d.choice[v < d.lo ? d.lo : v > d.hi ? d.hi : v]); break;
     case K_BPM: std::snprintf(out, (size_t)n, "%d BPM", v); break;
     case K_CENTS: std::snprintf(out, (size_t)n, d.lo < 0 ? (v > 0 ? "+%d CENT" : "%d CENT") : "%d CT", v); break;
+    case K_PCT: std::snprintf(out, (size_t)n, "%d%%", v); break;
     case K_NUM:
     default: std::snprintf(out, (size_t)n, "%d", v);
     }

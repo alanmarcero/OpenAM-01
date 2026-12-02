@@ -93,9 +93,11 @@ void Am01Processor::applyProgram(const Program &p, bool toHost)
         live = p;
     }
     pendingSet.store(true);
-    if (toHost)
+    if (toHost) {
         for (int i = 0; i < NPATCH; i++)
             params[i]->setValueNotifyingHost(params[i]->convertTo0to1((float)p.p[i]));
+        params[P_VCF_HPF]->setValueNotifyingHost(0.0f);
+    }
 }
 
 const Program &Am01Processor::storedProgram() const
@@ -275,6 +277,7 @@ void Am01Processor::programChange(int pc)
     engine.setPatch(p);                          /* the sound from this sample on */
     for (int i = 0; i < NPATCH; i++)
         sent[i] = p.p[i];
+    sent[P_VCF_HPF] = 0;
     pcProgram.store(index);
     pcSeq.fetch_add(1);
 }
@@ -316,6 +319,7 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
         engine.setPatch(p);
         for (int i = 0; i < NPATCH; i++)
             sent[i] = p.p[i];
+        sent[P_VCF_HPF] = 0;
     }
     if (seqPendingSet.exchange(false)) {
         juce::SpinLock::ScopedLockType lock(progLock);
