@@ -44,7 +44,7 @@ juce_add_plugin(OpenAm01
     PRODUCT_NAME "OpenAM-01"
     COMPANY_NAME "Alan Marcero"
     BUNDLE_ID "com.alanmarcero.openam01"
-    LV2URI "https://github.com/alanmarcero/OpenAM-01"
+    LV2URI "https://github.com/alanmarcero/OpenAM01"
     PLUGIN_MANUFACTURER_CODE Amrc
     PLUGIN_CODE Oam1
     FORMATS ${OPENAM01_FORMATS}

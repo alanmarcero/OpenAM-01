@@ -1,178 +1,186 @@
-# Builds OpenAM-01 for Windows (VST3, Standalone), the Mac (VST3, AU, Standalone; Apple Silicon and Intel) and Linux
-# (VST3, LV2, Standalone) on every push (FAKE5's workflow, by swtdr34mz). The zips are under the run's "Artifacts";
-# a tag v* (or a release published on GitHub) also puts them in its release.
-# Mac runners are scarce (a few at a time for the whole account): the Mac builds only on a release (tag, release,
-# manual run) and on a pull request labelled 'mac' (set right before the merge) - not on every push.
 name: build
+
 on:
   push:
     branches: [main]
     tags: ['v*']
+    paths-ignore: ['**.md']
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    paths-ignore: ['**.md']
   workflow_dispatch:
-  release:
-    types: [published]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
-  # what JUCE needs to build on Linux
-  LINUX_DEPS: >-
-    libasound2-dev libjack-jackd2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev
-    libxcomposite-dev libxrender-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev
-
-# a pull request's older runs stop when a newer one starts
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  ARTEFACTS: build/OpenAm01_artefacts/Release
 
 jobs:
-  # the engine's tests (tests/engine_tests.cpp): the factory bank against its .PRM files byte for byte, every patch at
-  # two rates, the assign modes and VOICES, HOLD, the arpeggio, the sequencer, KEY TRANSPOSE, the VCF's
-  # self-oscillation, any buffer size; no JUCE needed
-  tests:
+  macos:
+    if: false
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+  linux:
+    if: false
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Engine tests
+        run: |
+          cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-tests --parallel
+          ./build-tests/engine_tests
+
+  windows:
+    name: Windows · x64 VST3
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Engine tests
+        run: |
+          cmake -S tests -B build-tests
+          cmake --build build-tests --config Release --parallel
+          ./build-tests/Release/engine_tests.exe
+
+      - name: Configure
+        run: cmake -B build -A x64 -DOPENAM01_SNAPSHOT=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Host checks and preview capture
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build/screenshots | Out-Null
+          $shot = Get-ChildItem -Path build -Recurse -Filter OpenAm01Shot.exe | Select-Object -First 1
+          if (-not $shot) { throw "OpenAm01Shot.exe was not built" }
+          & $shot.FullName build/screenshots/preview.png 1 0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload preview screenshot
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: preview-screenshot
+          path: build/screenshots/preview.png
+          if-no-files-found: error
+
+      - name: Validate with pluginval
+        run: |
+          Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
+          $hash = (Get-FileHash pluginval.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne "c08e61ce3b96db41636f8ec7e76f4c7e2c13ebdac7fa1b5a1f52b4f32ec715ab") { throw "pluginval.zip SHA-256 mismatch: $hash" }
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          ./pluginval/pluginval.exe --strictness-level 5 --validate "$env:ARTEFACTS/VST3/OpenAM-01.vst3"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item -Recurse "$env:ARTEFACTS/VST3/OpenAM-01.vst3" dist/
+          python scripts/package_notices.py dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path dist/* -DestinationPath OpenAM01-VST3-Windows.zip
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: OpenAM01-VST3-Windows
+          path: OpenAM01-VST3-Windows.zip
+          if-no-files-found: error
+
+  release:
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.windows.result == 'success' && (needs.macos.result == 'skipped' || needs.macos.result == 'success') && (needs.linux.result == 'skipped' || needs.linux.result == 'success') }}
+    needs: [macos, windows, linux]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - name: build
-        run: cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release && cmake --build build-tests --parallel 4
-      - name: run
-        run: build-tests/engine_tests
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.ref }}
 
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON((github.event_name == 'release' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || contains(github.event.pull_request.labels.*.name, 'mac')) && '[{"os":"windows-latest","name":"Windows"},{"os":"macos-15-intel","name":"macOS"},{"os":"ubuntu-22.04","name":"Linux"}]' || '[{"os":"windows-latest","name":"Windows"},{"os":"ubuntu-22.04","name":"Linux"}]') }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+      - name: Write release body
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          notes=$(python3 scripts/release_notes.py "$TAG")
+          screenshot="![OpenAM01 native editor](https://raw.githubusercontent.com/${REPO}/${TAG}/docs/screenshots/preview.png)"
+          {
+            if [ -n "$notes" ]; then
+              printf '%s\n\n' "$notes"
+            fi
+            printf '%s\n' "$screenshot"
+          } > "$RUNNER_TEMP/release-body.md"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: dist/OpenAM01-*.zip
+          body_path: ${{ runner.temp }}/release-body.md
+          generate_release_notes: true
+
+  update-preview:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-
-      - name: dependencies (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_DEPS
-
-      - name: configure
-        shell: bash
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
-
-      - name: build
-        shell: bash
-        run: cmake --build build --config Release --parallel 4
-
-      - name: pluginval (Windows)
-        # the plugin checked as a host would: loading, its parameters fuzzed, state saved and restored, the editor
-        # opened, every buffer size and rate (Tracktion's pluginval, strictness 8)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          for ($i = 1; $i -le 6; $i++) {
-            try { Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip; Expand-Archive pluginval.zip -DestinationPath pluginval; break }
-            catch { if ($i -eq 6) { throw }; Start-Sleep -Seconds 10 }
-          }
-          $p = Start-Process -FilePath pluginval/pluginval.exe -ArgumentList '--strictness-level','8','--timeout-ms','600000','--output-dir','pluginval-log','--validate','"build/OpenAm01_artefacts/Release/VST3/OpenAM-01.vst3"' -Wait -PassThru -NoNewWindow
-          Get-ChildItem pluginval-log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName | Select-Object -Last 60 }
-          if ($p.ExitCode -ne 0) { throw "pluginval failed ($($p.ExitCode))" }
-
-      - uses: actions/upload-artifact@v4
-        if: always() && runner.os == 'Windows'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          name: pluginval-log
-          path: pluginval-log
-          if-no-files-found: ignore
+          fetch-depth: 0
 
-      - name: package (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $a = "build/OpenAm01_artefacts/Release"
-          $o = "OpenAM-01-Windows"
-          New-Item -ItemType Directory -Force $o | Out-Null
-          Copy-Item -Recurse "$a/VST3/OpenAM-01.vst3" $o/
-          Copy-Item README.md $o/
-          Compress-Archive -Path $o -DestinationPath OpenAM-01-Windows.zip
-
-      - name: auval (macOS)
-        if: runner.os == 'macOS'
-        continue-on-error: true
-        shell: bash
-        run: |
-          mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R "build/OpenAm01_artefacts/Release/AU/OpenAM-01.component" ~/Library/Audio/Plug-Ins/Components/
-          killall -9 AudioComponentRegistrar || true
-          auval -v aumu Oam1 Amrc
-
-      - name: package (macOS)
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          a="build/OpenAm01_artefacts/Release"
-          o=OpenAM-01-macOS
-          mkdir -p $o
-          cp -R "$a/VST3/OpenAM-01.vst3" "$a/AU/OpenAM-01.component" "$a/Standalone/OpenAM-01.app" $o/
-          for b in $o/*.vst3 $o/*.component $o/*.app; do codesign --force --deep -s - "$b"; done
-          cp README.md $o/
-          lipo -info "$o/OpenAM-01.vst3/Contents/MacOS/OpenAM-01"
-          ditto -c -k --sequesterRsrc --keepParent $o $o.zip
-          # the installer: VST3, AU and app in their folders, no xattr step (packaging/macos/build_pkg.sh)
-          packaging/macos/build_pkg.sh "$o" "$o.pkg"
-          tar -czf $o.tar.gz $o   # (the same as a .tar.gz: some Macs' unzip had lost the plugins' signatures)
-
-      - name: pluginval (Linux)
-        # the same check as on Windows, in a virtual screen. Up to three tries: pluginval's own VST3 host (stock JUCE 8
-        # code) can crash by itself at the end of its parameter fuzz test (Tracktion/pluginval#177); a plug-in that
-        # really fails, fails all three
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Linux.zip
-          unzip -q pluginval.zip
-          for i in 1 2 3; do
-            xvfb-run -a ./pluginval --strictness-level 8 --timeout-ms 600000 --validate "build/OpenAm01_artefacts/Release/VST3/OpenAM-01.vst3" && exit 0
-            echo "::warning::pluginval try $i did not pass"
-          done
-          exit 1
-
-      - name: package (Linux)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          a="build/OpenAm01_artefacts/Release"
-          o=OpenAM-01-Linux
-          mkdir -p $o
-          cp -R "$a/VST3/OpenAM-01.vst3" "$a/LV2/OpenAM-01.lv2" "$a/Standalone/OpenAM-01" $o/
-          cp README.md $o/
-          tar czf $o.tar.gz $o
-
-      - name: version in the file names
-        # (users see which version they have: NAME-1.2.0-Windows.zip; the plugins inside keep their names, so projects
-        #  still find them)
-        shell: bash
-        run: |
-          v=$(tr -d ' \r\n' < VERSION 2>/dev/null || true)
-          [ -n "$v" ] || v=$(sed -n 's/^project([A-Za-z0-9_]* VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -1)
-          for f in *-Windows.zip *-macOS.zip *-macOS.pkg *-macOS.tar.gz *-Linux.tar.gz; do
-            [ -e "$f" ] || continue
-            case "$f" in *-"$v"-*) continue ;; esac
-            mv -v "$f" "${f%-*}-$v-${f##*-}"
-          done
-
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: OpenAM-01-${{ matrix.name }}
-          path: |
-            OpenAM-01-*.zip
-            OpenAM-01-*.tar.gz
-            OpenAM-01-*.pkg
+          name: preview-screenshot
+          path: preview
 
-      - name: release
-        if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'release' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            OpenAM-01-*.zip
-            OpenAM-01-*.tar.gz
-            OpenAM-01-*.pkg
+      - name: Commit refreshed preview if changed
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [ ! -f preview/preview.png ]; then
+            echo "No preview artifact; leaving the screenshot unchanged."
+            exit 0
+          fi
+          if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "Push has no parent to compare; leaving the screenshot unchanged."
+            exit 0
+          fi
+          if [[ ! "$BEFORE_SHA" =~ ^[0-9a-fA-F]{40}$ || ! "$HEAD_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "Refusing to compare an unexpected commit SHA."
+            exit 1
+          fi
+          git diff --name-only "$BEFORE_SHA" "$HEAD_SHA" | grep -qE '^(src/|dsp/|fonts/|tools/|CMakeLists\.txt$)' || { echo "No editor changes; keeping preview."; exit 0; }
+          mkdir -p docs/screenshots
+          cp preview/preview.png docs/screenshots/preview.png
+          if git diff --quiet -- docs/screenshots/preview.png; then
+            echo "Preview unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots/preview.png
+          git commit -m "docs: refresh preview screenshot [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main

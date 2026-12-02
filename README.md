@@ -1,13 +1,20 @@
 # OpenAM-01
 
 A polysynth in the spirit of the Roland SH-01A, the Boutique SH-101, mounted on a rack front with a backlit LCD. It
-loads the SH-01A's own patch files (.PRM) and comes with 64 of them. VST3, AU and a standalone app on the Mac; VST3
-and the app on Windows; VST3, LV2 and the app on Linux.
+loads the SH-01A's own patch files (.PRM) and comes with 64 of them.
+
+![OpenAM-01 editor](docs/screenshots/preview.png)
+
+[Download the latest release](https://github.com/alanmarcero/OpenAM01/releases/latest) · [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest)
+
+## Beta
+
+All of these plugins are in beta. The macOS and Linux builds are not up to date, so the Windows build is the one to use for now. A plugin can change dramatically from one release to the next, but the goal is for each one to keep getting better.
 
 Unofficial: not made, endorsed or supported by Roland. Built on [FAKE5](https://github.com/swtdr34mz-afk/FAKE5) by
 swtdr34mz (its band-limited oscillator, OTA filter, oversampling, patch folder and build pipeline).
 
-![OpenAM-01](docs/panel.png)
+[See the illuminated panel capture and snapshot instructions.](docs/SCREENSHOTS.md)
 
 ## What it has
 
@@ -47,7 +54,7 @@ JUCE 8.0.9 comes from GitHub (or `-DOPENAM01_JUCE_DIR=/path/to/JUCE`).
 
 - Engine tests (no JUCE): `cmake -S tests -B build-tests && cmake --build build-tests && build-tests/engine_tests`
 - The panel as a picture, and the plugin driven as a host would: `-DOPENAM01_SNAPSHOT=ON`, then
-  `build/OpenAm01Shot_artefacts/Release/OpenAm01Shot docs/panel.png`
+  `build/OpenAm01Shot_artefacts/Release/OpenAm01Shot docs/screenshots/preview.png`
 
 ## Licence
 

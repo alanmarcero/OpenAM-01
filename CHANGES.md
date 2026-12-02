@@ -1,7 +1,7 @@
 # OpenAM-01 – changes
 
-The newest first. To release a new version: raise the number in VERSION and put its notes here under
-"## <the new number>". After the merge into main the release is made by itself (auto-release.yml).
+The newest first. To release a new version: raise the number in VERSION, put its notes here under
+"## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
 ## 0.1.0
 First version, from FAKE5 (swtdr34mz): the SH-01A's voice, LFO, assign modes, arpeggio and sequencer on a rack front
