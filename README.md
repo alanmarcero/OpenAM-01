@@ -1,7 +1,7 @@
 # OpenAM-01
 
 A polysynth in the spirit of the Roland SH-01A, the Boutique SH-101, mounted on a rack front with a backlit LCD. It
-loads the SH-01A's own patch files (.PRM) and comes with 64 of them.
+comes pre-loaded with Alan Marcero's 64-patch SH-01A bank and loads the SH-01A's own patch files (.PRM).
 
 ![OpenAM-01 editor](docs/screenshots/preview.png)
 
