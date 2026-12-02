@@ -11,8 +11,7 @@ loads the SH-01A's own patch files (.PRM) and comes with 64 of them.
 
 All of these plugins are in beta. The macOS and Linux builds are not up to date, so the Windows build is the one to use for now. A plugin can change dramatically from one release to the next, but the goal is for each one to keep getting better.
 
-Unofficial: not made, endorsed or supported by Roland. Built on [FAKE5](https://github.com/swtdr34mz-afk/FAKE5) by
-swtdr34mz (its band-limited oscillator, OTA filter, oversampling, patch folder and build pipeline).
+Unofficial: not made, endorsed or supported by Roland.
 
 [See the illuminated panel capture and snapshot instructions.](docs/SCREENSHOTS.md)
 
