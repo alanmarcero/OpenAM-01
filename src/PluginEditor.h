@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (FAKE5), AM-01 changes Alan Marcero */
-/* The editor: the SH-01A's controls on a 3U-high rack front with a backlit LCD, drawn at 1920 x 660 and scaled to the
- * window (drag the corner). The top row is the SH-01A's synth panel (LFO, VCO, SOURCE MIXER, VCF, VCA, ENV); the left
- * block its ribbons, BENDER, MOD, PORTAMENTO and TRANSPOSE; the bottom row the LCD, VALUE / TEMPO / TUNE, SEQUENCER,
- * ARPEGGIO, HOLD / LEGATO, KEY TRANSPOSE / REST, the assign mode, the chord voices and the patch keys 1-8 between
- * BANK - and BANK +. PREV and NEXT under the LCD step through every patch (held, they run on).
+/* The editor: the SH-01A's own face on a rack front between two ears, drawn at 1920 x 700 and scaled to the window
+ * (drag the corner). As on the unit: the ribbons at the left, the synth panel across the top (LFO, VCO, SOURCE MIXER,
+ * VCF, VCA, ENV), and under it WAVE FORM, BENDER, TRANSPOSE, PORTAMENTO, MENU, the display (here a backlit LCD), VALUE,
+ * the name and TUNE. OpenAM-01's own controls sit with them in the same style: VOLUME in the top row's last cell, the
+ * patch keys 1-8 between BANK - and BANK + (with the bank on two LED digits), PREV and NEXT (held, they run on), then a
+ * row of the assign mode, the chord voices, SEQUENCER, ARPEGGIO, HOLD / LEGATO, KEY TRANSPOSE / REST, WRITE and IMPORT,
+ * and TEMPO.
  *
  * The LCD shows the patch and the last control touched; a click on it lists every patch (and WRITE, IMPORT), the
  * wheel over it steps through them. MENU holds what the SH-01A keeps in its SYSTEM: NOISE MODE, LFO MODE, and
@@ -17,7 +19,7 @@
 class Am01Panel : public juce::Component, private juce::Timer
 {
 public:
-    static constexpr int W = 1920, H = 660;
+    static constexpr int W = 1920, H = 700;
     explicit Am01Panel(Am01Processor &);
     ~Am01Panel() override;
     void paint(juce::Graphics &) override;
@@ -46,36 +48,46 @@ private:
         float size;
         juce::Justification j;
     };
-    struct Frame {
-        juce::Rectangle<float> r;
-        juce::String title;
-    };
     struct Icon {
         juce::Rectangle<float> r;
         int shape;
     };
+    struct Stroke {
+        juce::Line<float> l;
+        float w;
+    };
+    struct Dial {
+        juce::Point<float> c;
+        float r;
+        amui::KnobKind kind;
+    };
 
+    static constexpr float LABEL = 13.2f, GROUP = 15.4f, FIGURE = 9.4f;   /* the print: legendSize makes them 15.2, 17.7, 14.1 high */
     void timerCallback() override;
     void build();
     void paintBackground(juce::Graphics &, float sc);
-    /* the parts and their legends */
-    void fader(int p, float x, const juce::String &label, int icon = -1);
-    void slide(int p, float x, float y0, float y1, const juce::StringArray &labelsTopDown, bool labelsAround = false);
-    void stepped(int p, float cx, float cy, const juce::String &label, const juce::StringArray &labels, const int *icons = nullptr);
-    void pot(juce::RangedAudioParameter *param, int p, float cx, float cy, float size, const juce::String &label);
-    juce::Component *key(float cx, float cy, const juce::String &label, std::function<void()> press, std::function<bool()> lit);
-    void frame(float x0, float y0, float x1, float y1, const juce::String &title);
-    void text(const juce::String &s, float cx, float cy, float size = 12.0f, float w = 90.0f);
+    /* the parts and their legends, placed on the panel's grid (x, y in slider pitches: see PluginEditor.cpp) */
+    void fader(int p, float x, juce::Colour stripe, const juce::String &label, int icon = -1);
+    void scale(std::initializer_list<float> xs, bool bender, float outLeft, float outRight, int figures = 0);
+    void slide(int p, float x, float y, bool across = false, std::vector<int> order = {});
+    void stepped(int p, float x, float y, const juce::StringArray &labels, const float *degrees, const int *icons = nullptr);
+    void pot(juce::RangedAudioParameter *param, int p, float x, float y, float size);
+    juce::Component *key(float x, float y, const juce::String &label, std::function<void()> press, std::function<bool()> lit);
+    void text(const juce::String &s, float x, float y, float size = LABEL, float w = 1.6f);
+    void ink(float x0, float y0, float x1, float y1, float w = 0.034f);
 
     amui::Look look;
     std::vector<std::unique_ptr<juce::Component>> parts;
     std::vector<Live *> live;
-    std::vector<Text> texts;
-    std::vector<Frame> frames;
+    std::vector<Text> texts, titles;
     std::vector<Icon> icons;
-    std::vector<juce::Rectangle<float>> slots;
+    std::vector<Stroke> rules, lines;
+    std::vector<Dial> dials;
+    std::vector<juce::Rectangle<float>> slots, ribbons;
+    juce::Rectangle<float> logo;
     juce::Image background;
     float backgroundScale = 0.0f;
+    bool menuOpen = false;                       /* (MENU's LED) */
     juce::Component *lcd = nullptr;
     int shownParam = -1, shownProgram = -1;
     double shownAt = -10.0;

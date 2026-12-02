@@ -58,4 +58,4 @@ JUCE 8.0.9 comes from GitHub (or `-DOPENAM01_JUCE_DIR=/path/to/JUCE`).
 
 ## Licence
 
-MPL-2.0 (LICENSE), as FAKE5. Fonts: Fira Sans and Anonymous Pro, SIL Open Font License (fonts/).
+MPL-2.0 (LICENSE), as FAKE5. Fonts: Fira Sans and Public Sans, SIL Open Font License (fonts/).

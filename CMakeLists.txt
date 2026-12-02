@@ -60,9 +60,7 @@ juce_add_plugin(OpenAm01
 
 juce_add_binary_data(OpenAm01Data SOURCES
     fonts/FiraSans-SemiBold.ttf
-    fonts/FiraSans-Bold.ttf
-    fonts/FiraSans-ExtraBold.ttf
-    fonts/AnonymousPro-Bold.ttf)
+    fonts/PublicSans-Bold.ttf)
 
 set(OPENAM01_SOURCES
     src/PluginProcessor.cpp
