@@ -87,16 +87,24 @@ void Am01Processor::command(Cmd c, int v)
 /* ------------------------------------------------------------------------------- programs --- */
 void Am01Processor::applyProgram(const Program &p, bool toHost)
 {
+    Program kept = p;
+    for (int i = 0; i < NPATCH; i++) {
+        if (midiCc.isLocked(params[i]->paramID))
+            kept.p[i] = (int16_t)value(i);
+    }
     {
         juce::SpinLock::ScopedLockType lock(progLock);
-        pending = p;
-        live = p;
+        pending = kept;
+        live = kept;
     }
     pendingSet.store(true);
     if (toHost) {
-        for (int i = 0; i < NPATCH; i++)
-            params[i]->setValueNotifyingHost(params[i]->convertTo0to1((float)p.p[i]));
-        params[P_VCF_HPF]->setValueNotifyingHost(0.0f);
+        for (int i = 0; i < NPATCH; i++) {
+            if (!midiCc.isLocked(params[i]->paramID))
+                params[i]->setValueNotifyingHost(params[i]->convertTo0to1((float)kept.p[i]));
+        }
+        if (!midiCc.isLocked(params[P_VCF_HPF]->paramID))
+            params[P_VCF_HPF]->setValueNotifyingHost(0.0f);
     }
 }
 
@@ -274,10 +282,20 @@ void Am01Processor::programChange(int pc)
     }
     if (!found)
         return;
+    for (int i = 0; i < NPATCH; i++) {
+        if (midiCc.isLocked(params[i]->paramID))
+            p.p[i] = (int16_t)value(i);
+    }
     engine.setPatch(p);                          /* the sound from this sample on */
     for (int i = 0; i < NPATCH; i++)
         sent[i] = p.p[i];
-    sent[P_VCF_HPF] = 0;
+    if (midiCc.isLocked(params[P_VCF_HPF]->paramID)) {
+        const int hpf = value(P_VCF_HPF);
+        engine.setParam(P_VCF_HPF, hpf);
+        sent[P_VCF_HPF] = (int16_t)hpf;
+    } else {
+        sent[P_VCF_HPF] = 0;
+    }
     pcProgram.store(index);
     pcSeq.fetch_add(1);
 }
@@ -319,7 +337,13 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
         engine.setPatch(p);
         for (int i = 0; i < NPATCH; i++)
             sent[i] = p.p[i];
-        sent[P_VCF_HPF] = 0;
+        if (midiCc.isLocked(params[P_VCF_HPF]->paramID)) {
+            const int hpf = value(P_VCF_HPF);
+            engine.setParam(P_VCF_HPF, hpf);
+            sent[P_VCF_HPF] = (int16_t)hpf;
+        } else {
+            sent[P_VCF_HPF] = 0;
+        }
     }
     if (seqPendingSet.exchange(false)) {
         juce::SpinLock::ScopedLockType lock(progLock);
@@ -455,6 +479,7 @@ void Am01Processor::setStateInformation(const void *data, int sizeInBytes)
     auto state = juce::ValueTree::fromXml(*xml);
     midiCc.restoreState(state);
     state.removeChild(state.getChildWithName("MidiCcMappings"), nullptr);
+    state.removeChild(state.getChildWithName("LockedParams"), nullptr);
     program = juce::jlimit(0, juce::jmax(0, programCount() - 1), (int)state.getProperty("program", 0));
     uiScale = (float)(double)state.getProperty("uiScale", 0.75);
     uiScaleSet = (bool)state.getProperty("uiScaleSet", false);

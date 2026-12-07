@@ -22,6 +22,7 @@ constexpr float EAR = 60.0f;                           /* a rack ear's width */
 constexpr double SHOW_FOR = 1.6;                       /* a touched control on the LCD: seconds */
 
 void setInt(juce::RangedAudioParameter *p, int v) { p->setValueNotifyingHost(p->convertTo0to1((float)v)); }
+bool isMenuTrigger(const juce::MouseEvent &e) { return e.mods.isPopupMenu() || e.mods.isAltDown(); }
 
 /* -------------------------------------------------------------------------------- a fader --- */
 class Fader : public juce::Component, public Panel::Live
@@ -40,7 +41,7 @@ public:
     }
     void mouseDown(const juce::MouseEvent &e) override
     {
-        right = e.mods.isPopupMenu();
+        right = isMenuTrigger(e);
         if (right) {
             panel.proc.midiCc.showMenu(q->paramID, *this);
             return;
@@ -53,7 +54,7 @@ public:
     }
     void mouseDrag(const juce::MouseEvent &e) override
     {
-        if (right || e.mods.isPopupMenu())
+        if (right || isMenuTrigger(e))
             return;
         const ParamDef &d = PARAMS[p];
         float span = travel.getHeight() * (e.mods.isShiftDown() ? 4.0f : 1.0f);   /* (the cap follows the hand) */
@@ -79,7 +80,7 @@ public:
     }
     void mouseDoubleClick(const juce::MouseEvent &e) override
     {
-        if (e.mods.isPopupMenu())
+        if (isMenuTrigger(e))
             return;
         q->beginChangeGesture();
         q->setValueNotifyingHost(q->getDefaultValue());
@@ -132,7 +133,7 @@ public:
     }
     void mouseDown(const juce::MouseEvent &e) override
     {
-        right = e.mods.isPopupMenu();
+        right = isMenuTrigger(e);
         if (right) {
             if (q)
                 panel.proc.midiCc.showMenu(q->paramID, *this);
@@ -150,7 +151,7 @@ public:
     }
     void mouseDrag(const juce::MouseEvent &e) override
     {
-        if (right || e.mods.isPopupMenu())
+        if (right || isMenuTrigger(e))
             return;
         float dy = startY - e.position.y;
         bool fine = e.mods.isShiftDown();
@@ -194,7 +195,7 @@ public:
     }
     void mouseDoubleClick(const juce::MouseEvent &e) override
     {
-        if (e.mods.isPopupMenu() || !q || kind == KnobKind::plain)
+        if (isMenuTrigger(e) || !q || kind == KnobKind::plain)
             return;
         q->beginChangeGesture();
         q->setValueNotifyingHost(q->getDefaultValue());
@@ -256,7 +257,7 @@ public:
     }
     void mouseDown(const juce::MouseEvent &e) override
     {
-        if (e.mods.isPopupMenu()) {
+        if (isMenuTrigger(e)) {
             panel.proc.midiCc.showMenu(q->paramID, *this);
             return;
         }
@@ -265,12 +266,12 @@ public:
     }
     void mouseDrag(const juce::MouseEvent &e) override
     {
-        if (!e.mods.isPopupMenu())
+        if (!isMenuTrigger(e))
             place(e.position, false);
     }
     void mouseUp(const juce::MouseEvent &e) override
     {
-        if (!e.mods.isPopupMenu())
+        if (!isMenuTrigger(e))
             q->endChangeGesture();
     }
 
@@ -310,6 +311,7 @@ public:
     std::function<float()> isOn;                    /* its LED: 0 off, 1 lit */
     std::function<void(int)> onDrag;                /* (a chord voice: dragged up or down, its shift) */
     juce::String ccId;                              /* the parameter a right click maps a controller to (none: no menu) */
+    juce::String secondaryCcId;                     /* optional second parameter on the same key (e.g. chord voice shift) */
     int arrow = 0;                                  /* a triangle on its face: -1 left, 1 right */
     int sign = 0;                                   /* a sign on its face: -1 minus, 1 plus */
     bool repeats = false;                           /* held: pressed again and again (PREV, NEXT) */
@@ -343,9 +345,13 @@ public:
     }
     void mouseDown(const juce::MouseEvent &e) override
     {
-        if (e.mods.isPopupMenu()) {
-            if (ccId.isNotEmpty())
-                panel.proc.midiCc.showMenu(ccId, *this);
+        if (isMenuTrigger(e)) {
+            if (ccId.isNotEmpty()) {
+                if (secondaryCcId.isNotEmpty())
+                    panel.proc.midiCc.showMenu(std::vector<juce::String>{ccId, secondaryCcId}, *this);
+                else
+                    panel.proc.midiCc.showMenu(ccId, *this);
+            }
             return;
         }
         down = true;
@@ -999,6 +1005,7 @@ void Panel::build()
         auto *k = static_cast<Key *>(key(x, 4.3f, "", [toggle, sw] { toggle(sw); }, is(sw, 1)));
         text(juce::String(v + 2), x, 3.9f, FIGURE, 0.5f);
         mapped(k, sw);
+        k->secondaryCcId = PARAMS[shift].id;
         k->onDrag = [this, shift](int d) {           /* (dragged: the voice's key shift) */
             proc.setValue(shift, juce::jlimit(PARAMS[shift].lo, PARAMS[shift].hi, proc.value(shift) + d));
             touch(shift);

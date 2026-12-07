@@ -93,30 +93,66 @@ public:
         revision_.fetch_add(1, std::memory_order_relaxed);
     }
 
+    bool isLocked(juce::StringRef id) const noexcept {
+        if (const auto* entry = find(id))
+            return entry->locked.load(std::memory_order_relaxed);
+        return false;
+    }
+
+    void setLocked(juce::StringRef id, bool locked) noexcept {
+        if (auto* entry = find(id)) {
+            entry->locked.store(locked, std::memory_order_relaxed);
+            revision_.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+
+    void unlockAll() noexcept {
+        for (const auto& entry : entries_)
+            entry->locked.store(false, std::memory_order_relaxed);
+        revision_.fetch_add(1, std::memory_order_relaxed);
+    }
+
     void writeState(juce::ValueTree& state) const {
         if (auto previous = state.getChildWithName("MidiCcMappings"); previous.isValid())
             state.removeChild(previous, nullptr);
+        if (auto previousLocks = state.getChildWithName("LockedParams"); previousLocks.isValid())
+            state.removeChild(previousLocks, nullptr);
         juce::ValueTree mappings("MidiCcMappings");
+        juce::ValueTree lockedParams("LockedParams");
         for (const auto& entry : entries_) {
             const int cc = entry->binding.load().cc;
-            if (cc < 0) continue;
-            juce::ValueTree mapping("Mapping");
-            mapping.setProperty("id", entry->parameter.paramID, nullptr);
-            mapping.setProperty("cc", cc, nullptr);
-            mappings.appendChild(mapping, nullptr);
+            if (cc >= 0) {
+                juce::ValueTree mapping("Mapping");
+                mapping.setProperty("id", entry->parameter.paramID, nullptr);
+                mapping.setProperty("cc", cc, nullptr);
+                mappings.appendChild(mapping, nullptr);
+            }
+            if (entry->locked.load(std::memory_order_relaxed)) {
+                juce::ValueTree lockedEntry("Param");
+                lockedEntry.setProperty("id", entry->parameter.paramID, nullptr);
+                lockedParams.appendChild(lockedEntry, nullptr);
+            }
         }
         if (mappings.getNumChildren() != 0)
             state.appendChild(mappings, nullptr);
+        if (lockedParams.getNumChildren() != 0)
+            state.appendChild(lockedParams, nullptr);
     }
 
     void restoreState(const juce::ValueTree& state) {
-        for (const auto& entry : entries_)
+        for (const auto& entry : entries_) {
             entry->binding.store({ -1, kUnsetValue });
+            entry->locked.store(false, std::memory_order_relaxed);
+        }
         for (const auto& mapping : state.getChildWithName("MidiCcMappings")) {
             if (!mapping.hasType("Mapping")) continue;
             const int cc = mapping.getProperty("cc", -1);
             if (cc < 0 || cc > 127) continue;
             assignCc(mapping.getProperty("id").toString(), cc);
+        }
+        for (const auto& lockedEntry : state.getChildWithName("LockedParams")) {
+            if (!lockedEntry.hasType("Param")) continue;
+            setLocked(lockedEntry.getProperty("id").toString(), true);
         }
         revision_.fetch_add(1, std::memory_order_relaxed);
     }
@@ -211,8 +247,22 @@ public:
         return true;
     }
 
+    void addLockMenuItem(juce::PopupMenu& menu, juce::StringRef id, int itemId = 1) const {
+        menu.addItem(itemId, "Lock Param", true, isLocked(id));
+    }
+
+    bool applyLockMenuItem(juce::StringRef id, int selection, int itemId = 1) {
+        if (selection != itemId) return false;
+        if (find(id) == nullptr) return false;
+        setLocked(id, !isLocked(id));
+        processor_.updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));
+        return true;
+    }
+
     void showMenu(juce::String id, juce::Component& anchor) {
         juce::PopupMenu menu;
+        addLockMenuItem(menu, id, 1);
+
         juce::PopupMenu ccSub;
         addMenuItems(ccSub, id, 10000);
         menu.addSubMenu("CC Assignment", ccSub);
@@ -226,8 +276,57 @@ public:
             [this, parameterId = std::move(id), values = std::move(vals),
              safe = juce::Component::SafePointer<juce::Component>(&anchor)](int selection) {
                 if (safe == nullptr) return;
+                if (applyLockMenuItem(parameterId, selection, 1)) return;
                 if (!applyMenuItem(parameterId, selection, 10000))
                     applyValueMenuItem(parameterId, selection, values, 20000);
+            });
+    }
+
+    void showMenu(std::vector<juce::String> ids, juce::Component& anchor) {
+        if (ids.empty()) return;
+        if (ids.size() == 1) {
+            showMenu(std::move(ids.front()), anchor);
+            return;
+        }
+        juce::PopupMenu menu;
+        juce::PopupMenu lockSub;
+        juce::PopupMenu ccSub;
+        juce::PopupMenu valSub;
+        std::vector<std::vector<float>> valueItems(ids.size());
+        for (size_t i = 0; i < ids.size(); ++i) {
+            const auto* entry = find(ids[i]);
+            if (entry == nullptr) continue;
+            const auto name = entry->parameter.getName(64);
+            lockSub.addItem(static_cast<int>(i) + 1, name, true, isLocked(ids[i]));
+            juce::PopupMenu ccParam;
+            addMenuItems(ccParam, ids[i], 10000 + static_cast<int>(i) * 129);
+            ccSub.addSubMenu(name, ccParam);
+            juce::PopupMenu valParam;
+            addValueMenuItems(valParam, ids[i], valueItems[i], 20000 + static_cast<int>(i) * 100);
+            valSub.addSubMenu(name, valParam);
+        }
+        menu.addSubMenu("Lock Param", lockSub);
+        menu.addSubMenu("CC Assignment", ccSub);
+        menu.addSubMenu("Value", valSub);
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&anchor),
+            [this, paramIds = std::move(ids), values = std::move(valueItems),
+             safe = juce::Component::SafePointer<juce::Component>(&anchor)](int selection) {
+                if (safe == nullptr || selection <= 0) return;
+                if (selection >= 20000) {
+                    const auto idx = static_cast<size_t>((selection - 20000) / 100);
+                    if (idx < paramIds.size())
+                        applyValueMenuItem(paramIds[idx], selection, values[idx], 20000 + static_cast<int>(idx) * 100);
+                    return;
+                }
+                if (selection >= 10000) {
+                    const auto idx = static_cast<size_t>((selection - 10000) / 129);
+                    if (idx < paramIds.size())
+                        applyMenuItem(paramIds[idx], selection, 10000 + static_cast<int>(idx) * 129);
+                    return;
+                }
+                const auto idx = static_cast<size_t>(selection - 1);
+                if (idx < paramIds.size())
+                    applyLockMenuItem(paramIds[idx], 1, 1);
             });
     }
 
@@ -283,6 +382,7 @@ private:
         juce::RangedAudioParameter& parameter;
         const std::atomic<float>& raw;
         std::atomic<Binding> binding{ Binding{} };
+        std::atomic<bool> locked{ false };
     };
 
     Entry* find(juce::StringRef id) const noexcept {
