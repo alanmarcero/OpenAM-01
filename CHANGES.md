@@ -3,6 +3,10 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.5.1
+- Unify parameter locking across every parameter under a single Right/Alt-click `Lock Param` menu item.
+- Add CC Assignment and Value submenus to control right-click menus.
+
 ## 0.5.0
 - Unison stereo pan spread (SPREAD knob in UNISON, 0–100%, default 0%): spreads unison voices symmetrically left and
   right with alternating detune pairs and constant-power panning, updating live while notes are held.
