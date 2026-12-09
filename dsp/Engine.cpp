@@ -67,7 +67,15 @@ constexpr float VOICE_GAIN = 0.4f;           /* a sawtooth through the open filt
 constexpr float SQRT2 = 1.41421356f;
 const float STEPS_PER_BEAT[NSCALE] = {1, 2, 3, 4, 6, 8};
 
-inline float unisonPos(int j, int n) { return n > 1 ? 2.0f * (float)j / (float)(n - 1) - 1.0f : 0.0f; }
+inline float unisonPos(int j, int n)
+{
+    if (n == 4) {
+        /* hardware-measured SH-01A 4-voice asymmetric unison spread: -10.0, +0.4, +5.3, +9.7 ct at 10 ct detune */
+        static constexpr float SH01A_4[4] = {-1.0f, 0.04f, 0.53f, 0.97f};
+        return SH01A_4[j];
+    }
+    return n > 1 ? 2.0f * (float)j / (float)(n - 1) - 1.0f : 0.0f;
+}
 inline float unisonPan(int j, int n)
 {
     if (n <= 1)
@@ -102,7 +110,7 @@ inline float decaySec(int v)
 inline float portaSec(int v)
 {
     float x = unit(v);
-    return 0.52f * x * x + 0.08f * x;
+    return 0.0355f * (std::exp2(5.40f * x) - 1.0f) + 0.010f * x;
 }
 /* the LFO: hardware-calibrated SH-01A ORIGINAL (~0.08..27 Hz) and ADVANCED (~0.33..120+ Hz) */
 inline float lfoHz(int v, int mode)
@@ -121,15 +129,18 @@ Engine::Engine()
     for (int i = 0; i < NPARAM; i++)
         P[i] = (int16_t)PARAMS[i].def;
     tab = blepTables();
-    static constexpr float INIT_PH[4] = {0.0f, 0.6179f, 0.1545f, 0.9284f};
+    static constexpr float INIT_PH[4] = {0.0f, 0.2149f, 0.0685f, 0.6914f};
+    static constexpr float INIT_SUB[4] = {1.0f, -1.0f, -1.0f, -1.0f};
+    static constexpr int INIT_SUBN[4] = {2, 0, 0, 3};
     uint32_t s = 0x51F15EEDu;
     for (int i = 0; i < VOICE_POOL; i++) {
         V[i].seed = 0x1234567u + 7919u * (uint32_t)i;
-        V[i].own = rndF(s) * 1.5f;               /* each voice a hair sharp or flat, for good */
+        V[i].own = rndF(s) * 0.5f;               /* subtle analogue per-voice offset */
         float rph = 0.5f + 0.5f * rndF(s);
-        V[i].ph = i < 4 ? INIT_PH[i] : rph;      /* avoid accidental destructive cancellation on 4-voice unison */
-        V[i].subN = (i + (int)(rndU(s) & 3u)) & 3;
-        V[i].sub = (i & 1) ? 1.0f : -1.0f;
+        int rsn = (i + (int)(rndU(s) & 3u)) & 3;
+        V[i].ph = i < 4 ? INIT_PH[i] : rph;      /* balanced incoherent phases for 4-voice unison + sub */
+        V[i].subN = i < 4 ? INIT_SUBN[i] : rsn;
+        V[i].sub = i < 4 ? INIT_SUB[i] : ((i & 1) ? 1.0f : -1.0f);
     }
     seqClear(sq);
 }
@@ -151,6 +162,7 @@ void Engine::prepare(double sampleRate)
     dcK = 1.0f - 2.0f * PI * 8.0f / sr;
     dcL = dcR = dcxL = dcxR = 0.0f;
     nzPinkA = nzPinkB = 0.0f;
+    hasLastPitch = false;
     gpos = CH;
 }
 
@@ -349,10 +361,13 @@ void Engine::monoTo(int note, bool legato, bool allowRetrig)
             continue;
         }
         const bool cont = legato && mine;
-        startVoice(v, K_STACK, notes[j], detPos[j], panPos[j], gain, cont, pm == PM_ON || (pm == PM_AUTO && cont), allowRetrig);
+        const bool canGlide = hasLastPitch && (pm == PM_ON || (pm == PM_AUTO && cont));
+        startVoice(v, K_STACK, notes[j], detPos[j], panPos[j], gain, cont, canGlide, allowRetrig);
     }
-    if (note >= 0)
+    if (note >= 0) {
         lastPitch = (float)note;
+        hasLastPitch = true;
+    }
 }
 
 void Engine::polyOn(int key, int note)
@@ -366,7 +381,7 @@ void Engine::polyOn(int key, int note)
     if (got <= 0)
         return;
     const int pm = P[P_PORTA_MODE];
-    const bool glide = pm == PM_ON || (pm == PM_AUTO && nKeys > 1);
+    const bool glide = hasLastPitch && (pm == PM_ON || (pm == PM_AUTO && nKeys > 1));
     const float gain = unisonGain(got, true);
     const uint32_t noteAge = ++ageN;
     for (int j = 0; j < got; j++) {
@@ -390,6 +405,7 @@ void Engine::polyOn(int key, int note)
         v.age = noteAge;
     }
     lastPitch = (float)note;
+    hasLastPitch = true;
 }
 
 void Engine::polyOff(int key)
@@ -469,7 +485,7 @@ int Engine::pickPolyVoices(int key, int note, int count, int limit, int *out)
 
 void Engine::startVoice(Voice &v, int key, int note, float detPos, float panPos, float gain, bool cont, bool glide, bool allowRetrig)
 {
-    const float from = v.used ? v.pitch : lastPitch;
+    const float from = (cont || (v.used && v.key == key)) ? v.pitch : lastPitch;
     v.key = key;
     v.note = note;
     v.detPos = detPos;
@@ -558,6 +574,7 @@ void Engine::panic()
         v.fade = 1.0f;
     }
     loading = false;
+    hasLastPitch = false;
 }
 
 void Engine::host(bool playing_, double ppq, double bpm, bool sync)
@@ -947,8 +964,8 @@ void Engine::chunk()
         dcR = xr - dcxR + dcK * dcR;
         dcxL = xl;
         dcxR = xr;
-        outL[i] = softT(dcL * 0.8f) * 1.25f;
-        outR[i] = softT(dcR * 0.8f) * 1.25f;
+        outL[i] = softT(dcL * 0.72f) * (1.0f / 0.72f);
+        outR[i] = softT(dcR * 0.72f) * (1.0f / 0.72f);
     }
     dcL = flushDn(dcL);
     dcR = flushDn(dcR);
