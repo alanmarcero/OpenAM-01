@@ -114,6 +114,7 @@ private:
     int nKeys = 0;
     bool holdKeys[128] = {};                         /* (HOLD: keys let go that still sound) */
     float lastPitch = 60.0f;
+    bool hasLastPitch = false;
     /* the LFO */
     float lfoPh = 0.0f, lfoHeld = 0.0f, lfoOut = 0.0f;
     bool lfoWrapped = false;

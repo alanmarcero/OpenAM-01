@@ -80,7 +80,7 @@ const ParamDef PARAMS[NPARAM] = {
     C("host_sync", "Host Sync", nullptr, 2, 1, ONOFF),
     C("quality", "Quality", nullptr, 2, 1, QUALITY),
     {"unison_voices", "Unison Voices", nullptr, 2, 24, 4, K_NUM, nullptr},
-    {"unison_detune", "Unison Detune", nullptr, 0, 50, 11, K_CENTS, nullptr},
+    {"unison_detune", "Unison Detune", nullptr, 0, 50, 10, K_CENTS, nullptr},
     C("unison_poly", "Unison Mode", nullptr, 2, 0, UNISONMODE),
     {"unison_spread", "Unison Spread", nullptr, 0, 100, 0, K_PCT, nullptr},
     N("vcf_hpf", "VCF HPF", nullptr, 0),
