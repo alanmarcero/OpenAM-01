@@ -88,7 +88,7 @@ private:
         int pendNote = -1, pendKey = -1;
         float pendDetPos = 0.0f, pendPanPos = 0.0f, pendGain = 1.0f;
         bool pendGlide = false;
-        float drift = 0.0f, driftTo = 0.0f, own = 0.0f, pinkA = 0.0f, pinkB = 0.0f;
+        float drift = 0.0f, driftTo = 0.0f, own = 0.0f;
         int driftN = 0;
         uint32_t seed = 1, age = 0;
         float level = 0.0f;
@@ -99,7 +99,9 @@ private:
     Voice V[VOICE_POOL];
     float sr = 44100.0f;
     const float *tab = nullptr;
-    uint32_t ageN = 0, lfoSeed = 0x9E3779B9u;
+    uint32_t ageN = 0, lfoSeed = 0x9E3779B9u, nzSeed = 0xA341316Cu;
+    float nzPinkA = 0.0f, nzPinkB = 0.0f;
+    float nzBuf[CH] = {};
     float bendV = 0.0f, modV = 0.0f, bendS = 0.0f, modS = 0.0f;
     bool susOn = false, ktArmed = false;
     int keyTrans = 0;

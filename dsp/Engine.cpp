@@ -96,20 +96,20 @@ inline float attackSec(int v)
 inline float decaySec(int v)
 {
     float x = unit(v);
-    float tau = 0.0025f + 0.28f * x + 1.42f * x * x;
+    float tau = 0.002f + 0.14f * x + 1.56f * x * x;
     return 4.6f * tau;
 }
 inline float portaSec(int v)
 {
     float x = unit(v);
-    return 2.5f * x * x;
+    return 0.52f * x * x + 0.08f * x;
 }
-/* the LFO: hardware-calibrated SH-01A ORIGINAL (~0.08..27 Hz) and ADVANCED (up to ~200 Hz) */
+/* the LFO: hardware-calibrated SH-01A ORIGINAL (~0.08..27 Hz) and ADVANCED (~0.33..120+ Hz) */
 inline float lfoHz(int v, int mode)
 {
     float x = unit(v);
     if (mode)
-        return 0.1f * std::exp2(x * 11.0f);
+        return 0.333f * std::exp2(x * 8.48f);
     return 0.08f + 27.1f * std::pow(x, 2.31f);
 }
 inline float coef(float sec, float sr, float k) { return 1.0f - std::exp(-k / (maxf(sec, 1e-5f) * sr)); }
@@ -121,11 +121,15 @@ Engine::Engine()
     for (int i = 0; i < NPARAM; i++)
         P[i] = (int16_t)PARAMS[i].def;
     tab = blepTables();
+    static constexpr float INIT_PH[4] = {0.0f, 0.6179f, 0.1545f, 0.9284f};
     uint32_t s = 0x51F15EEDu;
     for (int i = 0; i < VOICE_POOL; i++) {
         V[i].seed = 0x1234567u + 7919u * (uint32_t)i;
         V[i].own = rndF(s) * 1.5f;               /* each voice a hair sharp or flat, for good */
-        V[i].ph = 0.5f + 0.5f * rndF(s);
+        float rph = 0.5f + 0.5f * rndF(s);
+        V[i].ph = i < 4 ? INIT_PH[i] : rph;      /* avoid accidental destructive cancellation on 4-voice unison */
+        V[i].subN = (i + (int)(rndU(s) & 3u)) & 3;
+        V[i].sub = (i & 1) ? 1.0f : -1.0f;
     }
     seqClear(sq);
 }
@@ -135,14 +139,18 @@ void Engine::prepare(double sampleRate)
     sr = (float)sampleRate;
     for (auto &v : V) {
         uint32_t s = v.seed;
-        float own = v.own, ph = v.ph;
+        float own = v.own, ph = v.ph, sub = v.sub;
+        int subN = v.subN;
         v = Voice();
         v.seed = s;
         v.own = own;
         v.ph = ph;
+        v.sub = sub;
+        v.subN = subN;
     }
     dcK = 1.0f - 2.0f * PI * 8.0f / sr;
     dcL = dcR = dcxL = dcxR = 0.0f;
+    nzPinkA = nzPinkB = 0.0f;
     gpos = CH;
 }
 
@@ -716,8 +724,9 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     const float lfo = lfoOut, vcoMod = unit(P[P_VCO_MOD]), modDepth = unit(P[P_MOD_DEPTH]);
     const float det = v.detPos * (float)P[P_UNISON_DETUNE];
     float semis = v.pitch + 12.0f * (float)(RANGE_OCTAVES[P[P_VCO_RANGE]] + P[P_OCTAVE] - OCT_M) + (float)keyTrans +
-                  (float)P[P_TUNE] * 0.01f + bendS * unit(P[P_BEND_VCO]) * 12.0f + lfo * 12.0f * vcoMod * vcoMod +
-                  modS * lfo * 3.0f * modDepth * std::sqrt(modDepth) + (det + v.drift + v.own) * 0.01f;
+                  (float)P[P_TUNE] * 0.01f + bendS * minf(24.0f, unit(P[P_BEND_VCO]) * 25.4f) +
+                  lfo * (19.2f * std::pow(vcoMod, 2.75f) + 0.55f * vcoMod) +
+                  modS * lfo * 8.3f * modDepth + (det + v.drift + v.own) * 0.01f;
     int os = P[P_QUALITY] ? 4 : 2;               /* the rate the VCO and VCF run at: HIGH 4x, ECO 2x */
     if (sr > 80000.0f)
         os /= 2;
@@ -732,11 +741,11 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         pwm = pwAmt * v.env;
     /* the VCF: hardware-calibrated SH-01A curve (4.37 Hz * 2^(11.45*x), KYBD pivoted at C2 = MIDI 36) */
     const float vcfX = unit(P[P_VCF_FREQ]);
-    const float vcfTopOpen = vcfX > 0.85f ? 0.78f * (vcfX - 0.85f) * (1.0f / 0.15f) : 0.0f;
+    const float vcfTopOpen = vcfX > 0.85f ? 0.85f * (vcfX - 0.85f) * (1.0f / 0.15f) : 0.0f;
     float vcfMod = unit(P[P_VCF_MOD]);
-    float oct0 = vcfX * 11.45f + vcfTopOpen * (1.0f - 0.85f * unit(P[P_VCF_RES])) +
+    float oct0 = vcfX * 11.45f + vcfTopOpen * (1.0f - 0.95f * unit(P[P_VCF_RES])) +
                  unit(P[P_VCF_KYBD]) * (v.pitch - 36.0f) / 12.0f +
-                 lfo * 7.2f * vcfMod * std::sqrt(vcfMod) + bendS * unit(P[P_BEND_VCF]) * 4.0f + v.own * 0.01f;
+                 lfo * 3.95f * vcfMod + bendS * unit(P[P_BEND_VCF]) * 1.98f + v.own * 0.01f;
     const float ve = unit(P[P_VCF_ENV]);
     const float envOct = ve * (2.474f + ve * (-0.741f + ve * 5.730f));
     float tgt[NSM];
@@ -745,7 +754,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     tgt[SM_GP] = 0.315f * unit(P[P_MIX_PULSE]);
     tgt[SM_GS] = 0.45f * unit(P[P_MIX_SAW]);
     tgt[SM_GB] = 0.300f * unit(P[P_MIX_SUB]);
-    tgt[SM_GN] = 0.58f * unit(P[P_MIX_NOISE]);
+    tgt[SM_GN] = 1.38f * unit(P[P_MIX_NOISE]);
     tgt[SM_CUT] = oct0;
     tgt[SM_RES] = 1.24f * std::pow(unit(P[P_VCF_RES]), 0.95f);
     const float hpfAmt = unit(P[P_VCF_HPF]);
@@ -771,12 +780,10 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     if (!hpfOn)
         v.hp1 = v.hp2 = 0.0f;
     /* the ADSR's and the GATE's speeds */
-    const float S = unit(P[P_ENV_S]);
+    const float S = std::pow(unit(P[P_ENV_S]), 0.93f);
     const float kA = coef(attackSec(P[P_ENV_A]), sr, 1.609f), kD = coef(decaySec(P[P_ENV_D]), sr, 4.6f),
                 kR = coef(decaySec(P[P_ENV_R]), sr, 4.6f), kG = coef(0.002f, sr, 1.0f);
-    const bool vcaEnv = P[P_VCA_MODE] == VM_ENV, variation = P[P_NOISE_MODE] != 0;
-    const float nzLpf = 1.0f - std::exp(-2.0f * PI * 1650.0f / sr);
-    const float nzOrigGain = 3.65f * std::sqrt(sr / 44100.0f);
+    const bool vcaEnv = P[P_VCA_MODE] == VM_ENV;
     const int subType = P[P_MIX_SUB_TYPE];
     const float steal = 1.0f / (0.0045f * sr);
     /* a filter step: the IR3109's four OTA stages, the resonance from the last (averaged over two samples), each
@@ -833,15 +840,10 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
             float f = v.fade;
             vca *= f * f * (3.0f - 2.0f * f);
         }
-        /* noise: ORIGINAL 2-pole LPF ~1.8 kHz (flat below 1 kHz, no pink bass boost), VARIATION flat white */
-        float nz = rndF(v.seed);
-        if (!variation) {
-            v.pinkA += (nz - v.pinkA) * nzLpf;
-            v.pinkB += (v.pinkA - v.pinkB) * nzLpf;
-            nz = v.pinkB * nzOrigGain;
-        }
+        /* shared global SH-01A noise sample + tiny per-voice hiss so self-oscillating VCF voices start independently */
+        const float nzSample = cur[SM_GN] * nzBuf[s] + 2e-5f * rndF(v.seed);
         float oct = cur[SM_CUT] + envOct * v.env;
-        float hz = minf(4.37f * fexp2(clampf(oct, -1.0f, 12.6f)), wmax);
+        float hz = minf(4.37f * fexp2(clampf(oct, -1.0f, 12.75f)), wmax);
         float g = 1.0f - fexp2(-wk * hz * 1.4427f * 0.985f);
         float k = cur[SM_RES];
         const float inc = cur[SM_INC] * iso, pw = cur[SM_PW], gP = cur[SM_GP], gS = cur[SM_GS], gB = cur[SM_GB];
@@ -862,13 +864,13 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
                     v.subN = (v.subN + 1) & 3;
                     v.sub = subType == ST_2OCT ? (v.subN < 2 ? 1.0f : -1.0f) : (v.subN == 0 ? 1.5f : -0.5f);
                 }
-                v.ring.add(tab, -2.0f * gS + 2.0f * gP + (v.sub - was) * gB, d, 0);
+                v.ring.add(tab, 2.0f * gS + 2.0f * gP + (v.sub - was) * gB, d, 0);
                 if (p >= pw)
                     v.ring.add(tab, -2.0f * gP, minf((p - pw) / inc, 0.999f), 0);
             }
             v.ph = p;
-            float naive = gS * (2.0f * p - 1.0f) + gP * ((p < pw ? 1.0f : -1.0f) - (2.0f * pw - 1.0f)) + gB * v.sub;
-            float x = v.ring.out(naive) + (cur[SM_GN] + 2e-5f) * nz;   /* (a hiss's worth: what the resonance rings from) */
+            float naive = gS * (1.0f - 2.0f * p) + gP * ((p < pw ? 1.0f : -1.0f) - (2.0f * pw - 1.0f)) + gB * v.sub;
+            float x = v.ring.out(naive) + nzSample;
             yos[q] = f4(x, g, k) * (1.0f + 0.25f * k + 0.92f * k * k) * (1.0f / 1.25f);
         }
         float y = os == 4 ? v.os1.down(v.os2.down(yos[0], yos[1]), v.os2.down(yos[2], yos[3]))
@@ -898,8 +900,6 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     v.ffb = flushDn(v.ffb);
     v.hp1 = flushDn(v.hp1);
     v.hp2 = flushDn(v.hp2);
-    v.pinkA = flushDn(v.pinkA);
-    v.pinkB = flushDn(v.pinkB);
     v.os1.flush();
     v.os2.flush();
 }
@@ -912,6 +912,21 @@ void Engine::chunk()
     modS = flushDn(modS + (modV - modS) * kc);
     clockChunk();
     lfoChunk();
+    /* single shared SH-01A noise generator across all voices: ORIGINAL 2-pole LPF ~1.65 kHz, VARIATION flat white */
+    const bool variation = P[P_NOISE_MODE] != 0;
+    const float nzLpf = 1.0f - std::exp(-2.0f * PI * 1650.0f / sr);
+    const float nzOrigGain = 1.53f * std::sqrt(sr / 44100.0f);
+    for (int s = 0; s < CH; s++) {
+        float nz = rndF(nzSeed);
+        if (!variation) {
+            nzPinkA += (nz - nzPinkA) * nzLpf;
+            nzPinkB += (nzPinkA - nzPinkB) * nzLpf;
+            nz = nzPinkB * nzOrigGain;
+        }
+        nzBuf[s] = nz;
+    }
+    nzPinkA = flushDn(nzPinkA);
+    nzPinkB = flushDn(nzPinkB);
     if (lfoWrapped && P[P_ENV_TRIG] == ET_LFO)       /* the LFO trigger: a new attack each cycle while held */
         for (auto &v : V)
             if (v.gate)
