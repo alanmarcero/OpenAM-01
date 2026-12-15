@@ -32,7 +32,14 @@ class Fader : public juce::Component, public Panel::Live
 {
 public:
     Fader(Panel &pn, int param, juce::Rectangle<float> path, juce::Colour stripeColour)
-        : panel(pn), p(param), q(pn.proc.param(param)), travel(path), stripe(stripeColour) {}
+        : panel(pn), p(param), q(pn.proc.param(param)), travel(path), stripe(stripeColour)
+    {
+        if (q != nullptr) {
+            setComponentID(q->paramID);
+            setTitle(q->getName(64));
+            setDescription("Slider: " + q->getName(64));
+        }
+    }
     void paint(juce::Graphics &g) override { drawSliderCap(g, travel, shown, stripe); }
     void poll() override
     {
@@ -66,12 +73,16 @@ public:
     }
     void mouseUp(const juce::MouseEvent &) override
     {
-        if (!right)
+        if (!right) {
             q->endChangeGesture();
+            panel.proc.recordUndoCheckpoint(q->getName(32));
+        }
         right = false;
     }
     void mouseWheelMove(const juce::MouseEvent &e, const juce::MouseWheelDetails &w) override
     {
+        if (!panel.proc.extendedSettings().scrollWheelEnabled)
+            return;
         int d = w.deltaY > 0 ? 1 : w.deltaY < 0 ? -1 : 0;
         if (d == 0)
             return;
@@ -106,7 +117,14 @@ private:
 class Knob : public juce::Component, public Panel::Live
 {
 public:
-    Knob(Panel &pn, juce::RangedAudioParameter *param, int index, KnobKind k) : panel(pn), q(param), p(index), kind(k) {}
+    Knob(Panel &pn, juce::RangedAudioParameter *param, int index, KnobKind k) : panel(pn), q(param), p(index), kind(k)
+    {
+        if (q != nullptr) {
+            setComponentID(q->paramID);
+            setTitle(q->getName(64));
+            setDescription("Knob: " + q->getName(64));
+        }
+    }
     Knob(Panel &pn, std::function<void(int)> turn) : panel(pn), onTurn(std::move(turn)), kind(KnobKind::encoder) {}
 
     void paint(juce::Graphics &g) override
@@ -173,12 +191,16 @@ public:
     }
     void mouseUp(const juce::MouseEvent &) override
     {
-        if (q && !right && kind != KnobKind::plain)
+        if (q && !right && kind != KnobKind::plain) {
             q->endChangeGesture();
+            panel.proc.recordUndoCheckpoint(q->getName(32));
+        }
         right = false;
     }
     void mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w) override
     {
+        if (!panel.proc.extendedSettings().scrollWheelEnabled)
+            return;
         int d = w.deltaY > 0 ? 1 : w.deltaY < 0 ? -1 : 0;
         if (d == 0)
             return;
@@ -242,6 +264,11 @@ public:
     {
         for (int i = (int)values.size(); i < n; i++)
             values.push_back(i);
+        if (q != nullptr) {
+            setComponentID(q->paramID);
+            setTitle(q->getName(64));
+            setDescription("Switch: " + q->getName(64));
+        }
     }
     void paint(juce::Graphics &g) override
     {
@@ -275,8 +302,10 @@ public:
     }
     void mouseUp(const juce::MouseEvent &) override
     {
-        if (!right)
+        if (!right) {
             q->endChangeGesture();
+            panel.proc.recordUndoCheckpoint(q->getName(32));
+        }
         right = false;
     }
 
@@ -1531,37 +1560,361 @@ void Panel::timerCallback()
     }
 }
 
+void Panel::setKeyboardDeckVisible(bool visible)
+{
+    keyboardDeckVisible_ = visible;
+    for (const char *id : {"wheel:pitch", "wheel:mod", "keyboard:sh01"}) {
+        if (auto *c = findChildWithID(id))
+            c->setVisible(visible);
+    }
+    setSize(W, visiblePanelHeight());
+    repaint();
+}
+
 /* ============================================================================== the editor === */
 Am01Editor::Am01Editor(Am01Processor &p) : AudioProcessorEditor(&p), proc(p), panel(p)
 {
+    // Keep Am01Panel as child 0 so OpenAm01Shot finds it via getChildComponent(0).
     addAndMakeVisible(panel);
-    addChildComponent(tooltips);                 /* (after the panel: the snapshot finds the panel first) */
-    panel.setBounds(0, 0, Am01Panel::W, Am01Panel::H);
-    const double W = Am01Panel::W, H = Am01Panel::H;
-    /* the window: never larger than the screen it opens on; the first time as large as it comfortably allows, after
-     * that as it was left (FAKE5's) */
+
+    suite::SuiteToolbar::Callbacks tcb;
+    tcb.onOpenBrowser = [this] { toggleBrowser(); };
+    tcb.onPrevPatch = [this] { panel.stepPatch(-1); };
+    tcb.onNextPatch = [this] { panel.stepPatch(1); };
+    tcb.onUndo = [this] { proc.undo(); };
+    tcb.onRedo = [this] { proc.redo(); };
+    tcb.onSelectAb = [this](int slot) { proc.selectAbSlot(slot); };
+    tcb.onCopyAb = [this] { proc.copyAbSlot(); };
+    tcb.onPanic = [this] { proc.command(Am01Processor::C_PANIC); };
+    tcb.onMasterVolumeChanged = [this](float db) {
+        auto s = proc.extendedSettings();
+        s.rt.masterVolumeDb = db;
+        proc.applyExtendedSettings(s);
+    };
+    tcb.onLimiterModeChanged = [this](int mode) {
+        auto s = proc.extendedSettings();
+        s.rt.limiterMode = mode;
+        proc.applyExtendedSettings(s);
+    };
+    tcb.onMasterLockToggled = [this](bool locked) {
+        auto s = proc.extendedSettings();
+        s.rt.lockMasterSection = locked;
+        proc.applyExtendedSettings(s);
+    };
+    tcb.onTogglePostFx = [this] {
+        auto s = proc.extendedSettings();
+        s.rt.postFx.enabled = !s.rt.postFx.enabled;
+        proc.applyExtendedSettings(s);
+    };
+    tcb.onZoomSelected = [this](float scale) { applyScale(scale); };
+    tcb.onToggleKeyboard = [this] { toggleKeyboard(); };
+    tcb.onOpenSettings = [this] { toggleSettings(); };
+    tcb.onRenderWav = [this] { return proc.renderPreviewWav(); };
+    tcb.onRenderMidi = [this] { return proc.renderArpSeqMidiFile(); };
+
+    toolbar_ = std::make_unique<suite::SuiteToolbar>(std::move(tcb), true, true, true);
+    addAndMakeVisible(*toolbar_);
+    addAndMakeVisible(hoverBar_);
+    addChildComponent(tooltips);
+
+    setWantsKeyboardFocus(proc.extendedSettings().qwertyCaptureEnabled);
+    panel.setKeyboardDeckVisible(proc.extendedSettings().keyboardVisible);
+    hoverBar_.setVisible(proc.extendedSettings().hoverBarEnabled);
+    syncThemeAndChrome();
+
+    const double W = Am01Panel::W;
+    const double H = (double)panel.visiblePanelHeight();
     auto area = juce::Rectangle<int>(0, 0, 1920, 1080);
     if (auto *d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         area = d->userArea;
-    double fit = juce::jlimit(0.4, 1.6, juce::jmin((area.getWidth() - 40) / W, (area.getHeight() - 90) / H));
+    const int chromeH = kTopBarH + (hoverBar_.isVisible() ? kBottomBarH : 0);
+    double fit = juce::jlimit(0.4, 1.6, juce::jmin((area.getWidth() - 40) / W, (area.getHeight() - 90 - chromeH) / H));
     const double keptScale = (double)proc.uiScale.load();
     const bool keptSet = proc.uiScaleSet;
     setResizable(true, true);
-    setResizeLimits((int)(W * 0.4), (int)(H * 0.4), (int)(W * juce::jmax(0.5, fit)), (int)(H * juce::jmax(0.5, fit)));
-    getConstrainer()->setFixedAspectRatio(W / H);
+    setResizeLimits((int)(W * 0.4), (int)(H * 0.4) + chromeH, (int)(W * juce::jmax(0.5, 2.0)), (int)(H * juce::jmax(0.5, 2.0)) + chromeH);
     double s = keptSet ? keptScale : winsize::last("OpenAM-01", juce::jmin(fit, 0.75));
     s = juce::jlimit(0.4, fit, s);
     sized = true;
-    setSize((int)std::lround(W * s), (int)std::lround(H * s));
+    setSize((int)std::lround(W * s), totalHeightForScale((float)s));
+    if (toolbar_ != nullptr)
+        toolbar_->setZoomPercent((int)std::lround(s * 100.0));
+    timerCallback();
+    startTimerHz(30);
+}
+
+Am01Editor::~Am01Editor()
+{
+    stopTimer();
+}
+
+int Am01Editor::totalHeightForScale(float scale) const noexcept
+{
+    const int chromeH = kTopBarH + (hoverBar_.isVisible() ? kBottomBarH : 0);
+    return (int)std::lround((double)panel.visiblePanelHeight() * (double)scale) + chromeH;
+}
+
+void Am01Editor::applyScale(float scale)
+{
+    const double W = Am01Panel::W;
+    const double H = (double)panel.visiblePanelHeight();
+    const int chromeH = kTopBarH + (hoverBar_.isVisible() ? kBottomBarH : 0);
+    double s = (double)scale;
+    if (scale <= 0.0f) {
+        auto area = juce::Rectangle<int>(0, 0, 1920, 1080);
+        if (auto *d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+            area = d->userArea;
+        s = juce::jlimit(0.4, 2.0, juce::jmin((area.getWidth() - 40) / W, (area.getHeight() - 90 - chromeH) / H));
+    }
+    s = juce::jlimit(0.4, 2.0, s);
+    setSize((int)std::lround(W * s), totalHeightForScale((float)s));
+}
+
+void Am01Editor::paint(juce::Graphics &g)
+{
+    g.fillAll(juce::Colour(0xff14161a));
 }
 
 void Am01Editor::resized()
 {
-    float s = (float)getWidth() / (float)Am01Panel::W;
-    panel.setTransform(juce::AffineTransform::scale(s));
+    const int w = getWidth();
+    const int h = getHeight();
+    if (toolbar_ != nullptr)
+        toolbar_->setBounds(0, 0, w, kTopBarH);
+    const int bottomH = hoverBar_.isVisible() ? kBottomBarH : 0;
+    if (bottomH > 0)
+        hoverBar_.setBounds(0, h - bottomH, w, bottomH);
+
+    const int availH = std::max(1, h - kTopBarH - bottomH);
+    const float sx = (float)w / (float)Am01Panel::W;
+    const float sy = (float)availH / (float)panel.visiblePanelHeight();
+    const float s = std::min(sx, sy);
+    const float drawW = (float)Am01Panel::W * s;
+    const float drawH = (float)panel.visiblePanelHeight() * s;
+    const float ox = std::floor(((float)w - drawW) * 0.5f);
+    const float oy = (float)kTopBarH + std::floor(((float)availH - drawH) * 0.5f);
+    panel.setBounds(0, 0, Am01Panel::W, panel.visiblePanelHeight());
+    panel.setTransform(juce::AffineTransform::scale(s).translated(ox, oy));
+
+    const auto overlayBounds = juce::Rectangle<int>(10, kTopBarH + 6, std::max(100, w - 20), std::max(100, availH - 12));
+    if (browser_ != nullptr && browser_->isVisible())
+        browser_->setBounds(overlayBounds);
+    if (settings_ != nullptr && settings_->isVisible())
+        settings_->setBounds(overlayBounds);
+
     if (!sized)
         return;
+    if (toolbar_ != nullptr)
+        toolbar_->setZoomPercent((int)std::lround(s * 100.0f));
     proc.uiScale = s;
     proc.uiScaleSet = true;
     winsize::remember("OpenAM-01", (double)s);
+}
+
+void Am01Editor::syncThemeAndChrome()
+{
+    const auto theme = suite::ToolbarTheme::forTheme(proc.extendedSettings().theme, juce::Colour(0xff4da3ff));
+    if (toolbar_ != nullptr)
+        toolbar_->setTheme(theme);
+    hoverBar_.setTheme(theme);
+    if (browser_ != nullptr)
+        browser_->setTheme(theme);
+    if (settings_ != nullptr)
+        settings_->setTheme(theme);
+    tooltips.setMillisecondsBeforeTipAppears(proc.extendedSettings().tooltipsEnabled ? 650 : 999999);
+}
+
+void Am01Editor::timerCallback()
+{
+    if (toolbar_ != nullptr) {
+        toolbar_->setPatchDisplay(proc.programName(), proc.edited());
+        toolbar_->setUndoState(proc.canUndo(), proc.canRedo());
+        toolbar_->setAbState(proc.activeAbSlot());
+        const auto &rt = proc.extendedSettings().rt;
+        toolbar_->setMasterState(rt.masterVolumeDb, rt.limiterMode, rt.lockMasterSection);
+        toolbar_->setPostFxActive(rt.postFx.enabled);
+        toolbar_->setKeyboardVisibleState(panel.isKeyboardDeckVisible());
+        toolbar_->updateTelemetry(proc.peakL.load(std::memory_order_relaxed),
+                                  proc.peakR.load(std::memory_order_relaxed),
+                                  proc.limiterGrDb.load(std::memory_order_relaxed),
+                                  proc.clipHold.exchange(false, std::memory_order_relaxed),
+                                  proc.voicesNow.load(std::memory_order_relaxed),
+                                  proc.cpuPercent.load(std::memory_order_relaxed));
+    }
+    updateHoverInfo();
+}
+
+void Am01Editor::updateHoverInfo()
+{
+    if (!hoverBar_.isVisible())
+        return;
+    if (proc.midiCc.isLearning()) {
+        hoverBar_.setInfo(proc.midiCc.learningParamId(), "", -1, false, true, "Move any MIDI CC knob/slider to bind...");
+        return;
+    }
+    auto *under = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
+    if (under == nullptr || !isParentOf(under)) {
+        hoverBar_.clearInfo();
+        return;
+    }
+    for (auto *c = under; c != nullptr && c != this; c = c->getParentComponent()) {
+        const auto id = c->getComponentID();
+        if (auto *p = proc.apvts.getParameter(id)) {
+            const float val = proc.midiCc.valueFor(id);
+            const auto fmt = p->getText(p->convertTo0to1(val), 48);
+            const int cc = proc.midiCc.assignment(id);
+            const bool locked = proc.midiCc.isLocked(id);
+            hoverBar_.setInfo(p->getName(64), fmt, cc, locked, false, c->getDescription());
+            return;
+        }
+    }
+    hoverBar_.clearInfo();
+}
+
+bool Am01Editor::keyPressed(const juce::KeyPress &key)
+{
+    if (key == juce::KeyPress::escapeKey) {
+        if (browser_ != nullptr && browser_->isVisible()) { browser_->setVisible(false); return true; }
+        if (settings_ != nullptr && settings_->isVisible()) { settings_->setVisible(false); return true; }
+        proc.command(Am01Processor::C_PANIC);
+        return true;
+    }
+    if (key.getModifiers().isCommandDown() && (key.getKeyCode() == 'z' || key.getKeyCode() == 'Z')) {
+        if (key.getModifiers().isShiftDown())
+            proc.redo();
+        else
+            proc.undo();
+        return true;
+    }
+    return false;
+}
+
+bool Am01Editor::isInterestedInFileDrag(const juce::StringArray &files)
+{
+    for (const auto &f : files) {
+        const auto ext = juce::File(f).getFileExtension().toLowerCase();
+        if (ext == ".prm" || ext == ".fxp" || ext == ".zip" || ext == ".scl" || ext == ".tun" || ext == ".kbm")
+            return true;
+    }
+    return false;
+}
+
+void Am01Editor::filesDropped(const juce::StringArray &files, int, int)
+{
+    for (const auto &path : files)
+        proc.importPatchFile(juce::File(path));
+    if (browser_ != nullptr)
+        browser_->reload();
+}
+
+void Am01Editor::toggleKeyboard()
+{
+    const bool next = !panel.isKeyboardDeckVisible();
+    auto s = proc.extendedSettings();
+    s.keyboardVisible = next;
+    proc.applyExtendedSettings(s);
+    panel.setKeyboardDeckVisible(next);
+    const float curScale = std::clamp(proc.uiScale.load(), 0.4f, 2.0f);
+    setSize((int)std::lround((double)Am01Panel::W * (double)curScale), totalHeightForScale(curScale));
+}
+
+void Am01Editor::toggleBrowser()
+{
+    if (settings_ != nullptr)
+        settings_->setVisible(false);
+    if (browser_ == nullptr) {
+        suite::PatchBrowserComponent::Callbacks cb;
+        cb.onLoadPatch = [this](const suite::PatchRecord &rec) { proc.loadPatchRecord(rec); };
+        cb.onAutoAudition = [this] { proc.triggerAutoAudition(); };
+        cb.onSavePatch = [this](const juce::String &name, const juce::String &) {
+            proc.writeProgram(name);
+            if (browser_ != nullptr) browser_->reload();
+        };
+        cb.onSavePatchAs = cb.onSavePatch;
+        cb.onRevertPatch = [this] { proc.revertPatch(); };
+        cb.onInitPatch = [this] { proc.initPatch(); };
+        cb.onMutatePatch = [this](float amt) { proc.mutatePatch(amt); };
+        cb.onCopyPatch = [this] { proc.copyPatchClipboard(); };
+        cb.onPastePatch = [this] { proc.pastePatchClipboard(); };
+        cb.onImportFiles = [this] {
+            fileChooser_ = std::make_unique<juce::FileChooser>("Import OpenAM-01 Patch / Pack", juce::File(), "*.PRM;*.prm;*.fxp;*.zip");
+            fileChooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                                      | juce::FileBrowserComponent::canSelectMultipleItems,
+                [this](const juce::FileChooser &fc) {
+                    for (const auto &f : fc.getResults()) proc.importPatchFile(f);
+                    if (browser_ != nullptr) browser_->reload();
+                });
+        };
+        cb.onExportSyx = [this] {
+            fileChooser_ = std::make_unique<juce::FileChooser>("Export OpenAM-01 .PRM", juce::File(), "*.PRM");
+            fileChooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+                [this](const juce::FileChooser &fc) {
+                    if (fc.getResult() != juce::File()) proc.exportCurrentPatchPrm(fc.getResult());
+                });
+        };
+        cb.onExportZip = [this] {
+            fileChooser_ = std::make_unique<juce::FileChooser>("Export OpenAM-01 Pack (.zip)", juce::File(), "*.zip");
+            fileChooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+                [this](const juce::FileChooser &fc) {
+                    if (fc.getResult() != juce::File()) proc.exportPatchPackZip(fc.getResult());
+                });
+        };
+        cb.onCreateUserBank = [this](const juce::String &n) { proc.createUserBank(n); if (browser_) browser_->reload(); };
+        cb.onRenameUserBank = [this](const juce::String &id, const juce::String &n) { proc.renameUserBank(id, n); if (browser_) browser_->reload(); };
+        cb.onDuplicateUserBank = [this](const juce::String &id) { proc.duplicateUserBank(id); if (browser_) browser_->reload(); };
+        cb.onDeleteUserBank = [this](const juce::String &id) { proc.deleteUserBank(id); if (browser_) browser_->reload(); };
+        cb.onClose = [this] { resized(); };
+
+        browser_ = std::make_unique<suite::PatchBrowserComponent>(proc.patchManager(), std::move(cb));
+        addChildComponent(*browser_);
+        syncThemeAndChrome();
+    }
+    const bool show = !browser_->isVisible();
+    if (show) {
+        proc.refreshPatchBanks();
+        browser_->reload();
+    }
+    browser_->setVisible(show);
+    if (show)
+        browser_->toFront(true);
+    resized();
+}
+
+void Am01Editor::toggleSettings()
+{
+    if (browser_ != nullptr)
+        browser_->setVisible(false);
+    if (settings_ == nullptr) {
+        suite::HardwareRomInfo hw;
+        hw.isHardwareEmulator = false;
+        suite::ExtendedSettingsDialog::Callbacks cb;
+        cb.onSettingsChanged = [this](const suite::ExtendedSettings &s) {
+            proc.applyExtendedSettings(s);
+            setWantsKeyboardFocus(s.qwertyCaptureEnabled);
+            hoverBar_.setVisible(s.hoverBarEnabled);
+            syncThemeAndChrome();
+            resized();
+        };
+        cb.onSaveDefaults = [this] { proc.extendedSettings().saveDefaults("OpenAM-01"); };
+        cb.onLoadScala = [this](const juce::File &f) { proc.loadScalaFiles(f); };
+        cb.onLoadKbm = [this](const juce::File &f) {
+            if (proc.extendedSettings().sclFilePath.isNotEmpty())
+                proc.loadScalaFiles(juce::File(proc.extendedSettings().sclFilePath), f);
+        };
+        cb.onLoadTun = [this](const juce::File &f) { proc.loadTunFile(f); };
+        cb.onResetTuning = [this] { proc.resetMicrotuning(); };
+        cb.onSaveCcProfile = [this](const juce::File &f) { proc.midiCc.saveProfile(f); };
+        cb.onLoadCcProfile = [this](const juce::File &f) { proc.midiCc.loadProfile(f); };
+        cb.onClose = [this] { resized(); };
+
+        settings_ = std::make_unique<suite::ExtendedSettingsDialog>(
+            proc.extendedSettings(), &proc.midiCc, &proc.mtsClient(), hw, std::move(cb), "OpenAM-01");
+        addChildComponent(*settings_);
+        syncThemeAndChrome();
+    }
+    const bool show = !settings_->isVisible();
+    settings_->setVisible(show);
+    if (show)
+        settings_->toFront(true);
+    resized();
 }

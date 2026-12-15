@@ -100,8 +100,77 @@ int main(int argc, char **argv)
         juce::MessageManager::getInstance()->runDispatchLoopUntil(200);
         check(proc.programName() == "8-8", "bank select 0 and program change 63: 8-8");
     }
+    {
+        // Phase 0 regression: remapped CC 1 must NOT double-trigger built-in mod wheel; CC 121 clears performance
+        proc.setCurrentProgram(0);
+        const int hostVcf = proc.value(am::P_VCF_FREQ);
+        proc.modWheelNow.store(0.0f);
+        proc.midiCc.assignCc("vcf_freq", 1);
+        juce::MidiBuffer m;
+        m.addEvent(juce::MidiMessage::controllerEvent(1, 1, 0), 0);
+        block(m);
+        check(proc.modWheelNow.load() < 0.01f && proc.value(am::P_VCF_FREQ) == 0,
+              "remapped CC 1 moves mapped param and does not double-trigger built-in mod wheel");
+        m.clear();
+        m.addEvent(juce::MidiMessage::pitchWheel(1, 16383), 0);
+        block(m);
+        check(proc.pitchBendNow.load() > 0.5f, "pitch wheel moves bend");
+        m.clear();
+        m.addEvent(juce::MidiMessage::controllerEvent(1, 121, 0), 0);
+        block(m);
+        check(std::abs(proc.pitchBendNow.load()) < 0.01f && proc.value(am::P_VCF_FREQ) == hostVcf,
+              "CC 121 resets pitch bend and clears MIDI CC performance overrides");
+        proc.midiCc.assignCc("vcf_freq", -1);
+
+        // CC 120 immediate silence vs CC 123 release
+        m.clear();
+        m.addEvent(juce::MidiMessage::noteOn(1, 48, (juce::uint8)120), 0);
+        block(m);
+        m.clear();
+        m.addEvent(juce::MidiMessage::controllerEvent(1, 120, 0), 0);
+        const float afterPanic = block(m);
+        check(afterPanic < 1e-4f, "CC 120 silences audio immediately via engine.panic()");
+
+        // Ignore Program Change toggle & ExtendedSettings / A/B / Undo round-trip
+        auto ext = proc.extendedSettings();
+        ext.rt.ignoreProgramChange = true;
+        ext.rt.vintageDrift = 0.0f;
+        ext.rt.voiceSpread = 0.5f;
+        proc.applyExtendedSettings(ext);
+        proc.setCurrentProgram(0);
+        m.clear();
+        m.addEvent(juce::MidiMessage::programChange(1, 5), 0);
+        block(m);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+        check(proc.getCurrentProgram() == 0, "Ignore Program Change blocks incoming MIDI PC");
+
+        proc.setValue(am::P_VCF_FREQ, 200);
+        proc.copyAbSlot();
+        proc.setValue(am::P_VCF_FREQ, 40);
+        check(proc.undo() && proc.value(am::P_VCF_FREQ) == 200, "Undo restores previous VCF FREQ");
+        check(proc.redo() && proc.value(am::P_VCF_FREQ) == 40, "Redo reapplies VCF FREQ");
+
+        juce::MemoryBlock fullState;
+        proc.getStateInformation(fullState);
+        Am01Processor restored;
+        restored.setStateInformation(fullState.getData(), (int)fullState.getSize());
+        check(restored.extendedSettings().rt.ignoreProgramChange
+                  && std::abs(restored.extendedSettings().rt.voiceSpread - 0.5f) < 0.01f,
+              "ExtendedSettings round-trip through DAW state");
+        restored.selectAbSlot(1);
+        check(restored.value(am::P_VCF_FREQ) == 200, "A/B slot B survives DAW state round-trip");
+
+        // Restore defaults for snapshot capture
+        ext.rt.ignoreProgramChange = false;
+        ext.rt.vintageDrift = 0.5f;
+        ext.rt.voiceSpread = 0.0f;
+        proc.applyExtendedSettings(ext);
+    }
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
-    ed->setSize((int)std::lround(Am01Panel::W * scale), (int)std::lround(Am01Panel::H * scale));
+    if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get()))
+        ed->setSize((int)std::lround(Am01Panel::W * scale), amEd->totalHeightForScale(scale));
+    else
+        ed->setSize((int)std::lround(Am01Panel::W * scale), (int)std::lround(Am01Panel::H * scale));
     if (auto *panel = dynamic_cast<Am01Panel *>(ed->getChildComponent(0))) {
         panel->setPanelColour(juce::jmax(0, panelcolour::NAMES.indexOf(argc > 5 ? argv[5] : "GREY", true)));
         const int last = proc.programCount() - 1;

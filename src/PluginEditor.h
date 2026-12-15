@@ -13,6 +13,9 @@
  * Open plugins. */
 #pragma once
 #include "PluginProcessor.h"
+#include "suite/ExtendedSettingsDialog.h"
+#include "suite/PatchBrowserComponent.h"
+#include "suite/SuiteToolbar.h"
 #include "ui/Look.h"
 
 class Am01Panel : public juce::Component, private juce::Timer
@@ -39,6 +42,9 @@ public:
     void gotoProgram(int index);
     void stepPatch(int d);                       /* PREV, NEXT: the next patch, across the banks and round */
     void setPanelColour(int c);                  /* the face's colour (its place in panelcolour::NAMES), not saved */
+    void setKeyboardDeckVisible(bool visible);
+    bool isKeyboardDeckVisible() const noexcept { return keyboardDeckVisible_; }
+    int visiblePanelHeight() const noexcept { return keyboardDeckVisible_ ? H : 714; }
     int bank = 0;                                /* the patch keys' bank (eight a bank) */
 
 private:
@@ -90,6 +96,7 @@ private:
     juce::Image background;
     float backgroundScale = 0.0f;
     bool menuOpen = false;                       /* (MENU's LED) */
+    bool keyboardDeckVisible_ = true;
     int colour = 0;                              /* (PANEL COLOUR's tick) */
     juce::Component *lcd = nullptr;
     int shownParam = -1, shownProgram = -1;
@@ -99,16 +106,41 @@ private:
     template <class T, class... A> T *add(A &&...a);
 };
 
-class Am01Editor : public juce::AudioProcessorEditor
+class Am01Editor : public juce::AudioProcessorEditor,
+                   public juce::FileDragAndDropTarget,
+                   private juce::Timer
 {
 public:
+    static constexpr int kTopBarH = suite::SuiteToolbar::kBarHeight;
+    static constexpr int kBottomBarH = suite::HoverInfoBar::kBarHeight;
+
     explicit Am01Editor(Am01Processor &);
+    ~Am01Editor() override;
+    void paint(juce::Graphics &) override;
     void resized() override;
+    bool keyPressed(const juce::KeyPress &key) override;
+    bool isInterestedInFileDrag(const juce::StringArray &files) override;
+    void filesDropped(const juce::StringArray &files, int x, int y) override;
+
+    int totalHeightForScale(float scale) const noexcept;
+    void applyScale(float scale);
+    void toggleBrowser();
+    void toggleSettings();
+    void toggleKeyboard();
 
 private:
+    void timerCallback() override;
+    void syncThemeAndChrome();
+    void updateHoverInfo();
+
     Am01Processor &proc;
     juce::SharedResourcePointer<amui::UiResources> resources;   // (before the panel: freed after it)
     Am01Panel panel;
+    std::unique_ptr<suite::SuiteToolbar> toolbar_;
+    suite::HoverInfoBar hoverBar_;
+    std::unique_ptr<suite::PatchBrowserComponent> browser_;
+    std::unique_ptr<suite::ExtendedSettingsDialog> settings_;
+    std::unique_ptr<juce::FileChooser> fileChooser_;
     juce::TooltipWindow tooltips{nullptr, 700};
     bool sized = false;                          /* (resizes during the constructor keep nothing) */
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Am01Editor)

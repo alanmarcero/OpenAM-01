@@ -33,13 +33,38 @@ public:
     void setParam(int p, int v);
     int param(int p) const { return P[p]; }
 
-    void noteOn(int note);
-    void noteOff(int note);
+    void noteOn(int note, float velocity01 = 1.0f, int channel = 1);
+    void noteOff(int note, int channel = 1);
     void bend(float v);                              /* -1..1: the C1 ribbon, the pitch wheel */
     void modWheel(float v);                          /* 0..1: the C2 ribbon, the mod wheel */
     void sustain(bool on);
+    void channelPressure(float v01);
+    void polyAftertouch(int note, float v01);
+    void mpePitchBend(int channel, float normNeg1To1);
+    void mpeSlide(int channel, float v01);
+    void mpePressure(int channel, float v01);
+    void setMpeConfig(bool enabled, float bendRangeSemitones = 48.0f);
+    void setMasterTuneCents(float cents);
+    void setTuningCents(const float *cents128);
+    void setVintageDriftScale(float scale0To2);
+    void setStereoVoiceSpread(float spread01);
+    void setPolyphonyLimitOverride(int limit);
+    void setVoiceStealMode(int mode);
+    void setNotePriorityOverride(int mode);
+    void setPitchBendRangeOverride(int semitones);
+    void setQualityOverride(int osFactor);           /* 0=patch default, 1=1x, 2=2x, 4=4x */
+    void resetControllers();
     void allOff();
     void panic();
+
+    struct MidiOutEvent {
+        int sampleOffset = 0;
+        int note = 0;
+        bool noteOn = false;
+    };
+    void beginRenderBlock() { midiOutCount = 0; blockRenderPos = 0; }
+    int midiOutEventsCount() const { return midiOutCount; }
+    const MidiOutEvent *midiOutEvents() const { return midiOutBuf; }
     /* the host's transport: playing, its position (quarters), its tempo; sync: follow it (else the TEMPO) */
     void host(bool playing, double ppq, double bpm, bool sync);
 
@@ -92,6 +117,13 @@ private:
         int driftN = 0;
         uint32_t seed = 1, age = 0;
         float level = 0.0f;
+        int midiCh = 1;
+        float vel = 1.0f;
+        float polyAt = 0.0f;
+        float mpeBend = 0.0f;
+        float mpeSlide = 0.0f;
+        float mpePress = 0.0f;
+        float spreadPan = 0.0f;
     };
     enum { ES_IDLE, ES_ATT, ES_DEC, ES_SUS, ES_REL };
 
@@ -134,6 +166,27 @@ private:
     bool loading = false, legatoNext = false;
     int playStep = -1;
     float dcL = 0, dcR = 0, dcxL = 0, dcxR = 0, dcK = 0.999f;
+    float chPressureV = 0.0f;
+    bool mpeOn = false;
+    float mpeBendSemi = 48.0f;
+    float mpeChBend[16] = {};
+    float mpeChSlide[16] = {};
+    float mpeChPress[16] = {};
+    float curNoteVel = 1.0f;
+    int curNoteCh = 1;
+    float masterTuneCents = 0.0f;
+    float tuningCents[128] = {};
+    float vintageDriftScale = 1.0f;
+    float stereoVoiceSpread = 0.0f;
+    int polyLimitOverride = 0;
+    int voiceStealMode = 0;
+    int notePriorityMode = 0;
+    int bendRangeOverride = 0;
+    int qualityOverride = 0;
+    MidiOutEvent midiOutBuf[64] = {};
+    int midiOutCount = 0;
+    int blockRenderPos = 0;
+    void pushMidiOut(int note, bool on);
 
     /* what the keys do: the MIDI keys, or the line's single note */
     bool isPoly() const { return P[P_ASSIGN] == AS_POLY || (P[P_ASSIGN] == AS_UNISON && P[P_UNISON_POLY] != 0); }

@@ -4,12 +4,15 @@
 #include "PanelDialog.h"
 #include "PluginEditor.h"
 #include "Prm.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
 
 using namespace am;
 
 namespace
 {
-/* a backup file's name as a patch's: "SH01A_PATCH3_07" in folder "MyBackup" reads "MyBackup 3-7" */
 juce::String nameOf(const juce::File &f, const juce::File &root)
 {
     auto stem = f.getFileNameWithoutExtension();
@@ -24,27 +27,46 @@ juce::String nameOf(const juce::File &f, const juce::File &root)
     }
     return folder.isEmpty() ? stem : folder + " " + stem;
 }
+
+std::unique_ptr<juce::AudioParameterInt> makeIntParam(int p)
+{
+    const ParamDef &d = PARAMS[p];
+    return std::make_unique<juce::AudioParameterInt>(
+        juce::ParameterID{d.id, 1}, d.name, d.lo, d.hi, d.def,
+        juce::AudioParameterIntAttributes().withStringFromValueFunction([p](int v, int) {
+            char t[32];
+            paramText(p, v, t, sizeof t);
+            return juce::String(t);
+        }));
+}
 } // namespace
 
 /* ------------------------------------------------------------------------------- parameters --- */
 juce::AudioProcessorValueTreeState::ParameterLayout Am01Processor::createLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    for (int p = 0; p < NPARAM; p++) {
-        const ParamDef &d = PARAMS[p];
-        layout.add(std::make_unique<juce::AudioParameterInt>(
-            juce::ParameterID{d.id, 1}, d.name, d.lo, d.hi, d.def,
-            juce::AudioParameterIntAttributes().withStringFromValueFunction([p](int v, int) {
-                char t[32];
-                paramText(p, v, t, sizeof t);
-                return juce::String(t);
-            })));
-    }
-    layout.add(std::make_unique<juce::AudioParameterFloat>(
+    auto addGroup = [&](const char *id, const char *name, int fromP, int toP) {
+        auto grp = std::make_unique<juce::AudioProcessorParameterGroup>(id, name, " | ");
+        for (int p = fromP; p <= toP; ++p)
+            grp->addChild(makeIntParam(p));
+        layout.add(std::move(grp));
+    };
+
+    addGroup("grp_lfo", "LFO", P_LFO_RATE, P_LFO_WAVE);
+    addGroup("grp_vco", "VCO", P_VCO_MOD, P_VCO_PWM_SRC);
+    addGroup("grp_mix", "Source Mixer", P_MIX_PULSE, P_MIX_NOISE);
+    addGroup("grp_vcf", "VCF", P_VCF_FREQ, P_VCF_KYBD);
+    addGroup("grp_env", "VCA & ENV", P_VCA_MODE, P_ENV_R);
+    addGroup("grp_play", "Performance", P_ASSIGN, P_SHIFT4);
+    addGroup("grp_arp", "Arp, Sequencer & System", P_ARP, P_VCF_HPF);
+
+    auto masterGrp = std::make_unique<juce::AudioProcessorParameterGroup>("grp_master", "Master", " | ");
+    masterGrp->addChild(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"volume", 1}, "Volume", juce::NormalisableRange<float>(0.0f, 1.0f), 0.7f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
             return v <= 0.0001f ? juce::String("-inf") : juce::String(20.0f * std::log10(v * v * 2.0f), 1) + " dB";
         })));
+    layout.add(std::move(masterGrp));
     return layout;
 }
 
@@ -56,11 +78,37 @@ Am01Processor::Am01Processor()
         params[p] = apvts.getParameter(PARAMS[p].id);
         raw[p] = apvts.getRawParameterValue(PARAMS[p].id);
     }
-    seqClear(seqPending);
-    seqClear(seqLive);
+    (void)suite::StandaloneAudioBridge::instance();
+    extendedSettings_.qwertyCaptureEnabled = (wrapperType == wrapperType_Standalone);
+    extendedSettings_.rt.vintageDrift = 0.5f; // maps 0.5 -> 1.0x calibrated hardware drift
+    if (wrapperType != wrapperType_Undefined)
+        extendedSettings_.loadDefaults("OpenAM-01");
+
+    SeqData initSeq{};
+    seqClear(initSeq);
+    seqOut_.publish(initSeq);
     loadUserPrograms();
     applyProgram(FACTORY[0], true);
-    startTimerHz(30);
+    if (wrapperType != wrapperType_Undefined)
+        patchManager_.loadDatabase();
+    refreshPatchBanks();
+    publishRtSettings();
+    publishTuningTable();
+
+    const auto seed = capturePatchSnapshot();
+    undoMgr_.reset(seed);
+    abSlots_.captureCurrentIntoActive(seed);
+
+    if (juce::MessageManager::getInstanceWithoutCreating() != nullptr)
+        startTimerHz(30);
+    lastSession_.initialize();
+    syncLatencyIfNeeded();
+}
+
+Am01Processor::~Am01Processor()
+{
+    stopTimer();
+    lastSession_.shutdown();
 }
 
 int Am01Processor::value(int p) const { return (int)std::lround(midiCc.valueFor(raw[p])); }
@@ -71,17 +119,12 @@ void Am01Processor::setValue(int p, int v)
     q->beginChangeGesture();
     q->setValueNotifyingHost(q->convertTo0to1((float)v));
     q->endChangeGesture();
+    recordUndoCheckpoint({});
 }
 
 void Am01Processor::command(Cmd c, int v)
 {
-    int s1, n1, s2, n2;
-    fifo.prepareToWrite(1, s1, n1, s2, n2);
-    if (n1 > 0)
-        cmds[(size_t)s1] = {(int)c, v};
-    else if (n2 > 0)
-        cmds[(size_t)s2] = {(int)c, v};
-    fifo.finishedWrite(n1 + n2);
+    cmdQueue_.push({(int)c, v});
 }
 
 /* ------------------------------------------------------------------------------- programs --- */
@@ -93,15 +136,13 @@ void Am01Processor::applyProgram(const Program &p, bool toHost, bool toEngine)
             kept.p[i] = (int16_t)value(i);
     }
     {
-        juce::SpinLock::ScopedLockType lock(progLock);
-        if (toEngine)
-            pending = kept;
+        std::lock_guard<std::mutex> lock(liveMutex_);
         live = kept;
     }
     if (toEngine) {
-        pcProgram.store(-1);
-        pcDone.store(pcSeq.load());
-        pendingSet.store(true);
+        pcProgram.store(-1, std::memory_order_relaxed);
+        pcDone.store(pcSeq.load(std::memory_order_acquire), std::memory_order_release);
+        patchQueue_.push(kept);
     }
     if (toHost) {
         for (int i = 0; i < NPATCH; i++) {
@@ -111,6 +152,7 @@ void Am01Processor::applyProgram(const Program &p, bool toHost, bool toEngine)
         if (!midiCc.isLocked(params[P_VCF_HPF]->paramID))
             params[P_VCF_HPF]->setValueNotifyingHost(0.0f);
     }
+    lastSession_.markDirty();
 }
 
 const Program &Am01Processor::storedProgram() const
@@ -124,6 +166,8 @@ void Am01Processor::setCurrentProgram(int index)
         return;
     program = index;
     applyProgram(storedProgram(), true);
+    if (!applyingSnapshot_)
+        recordUndoCheckpoint("Program");
     updateHostDisplay(ChangeDetails().withProgramChanged(true));
 }
 
@@ -138,7 +182,7 @@ const juce::String Am01Processor::getProgramName(int index)
 
 juce::String Am01Processor::programName() const
 {
-    juce::SpinLock::ScopedLockType lock(progLock);
+    std::lock_guard<std::mutex> lock(liveMutex_);
     return juce::String(live.name);
 }
 
@@ -146,7 +190,7 @@ Program Am01Processor::currentProgram() const
 {
     Program p;
     {
-        juce::SpinLock::ScopedLockType lock(progLock);
+        std::lock_guard<std::mutex> lock(liveMutex_);
         p = live;
     }
     for (int i = 0; i < NPATCH; i++)
@@ -167,6 +211,15 @@ bool Am01Processor::edited() const
 
 juce::File Am01Processor::patchFolder() { return pdlg::docsOrAppData().getChildFile("OpenAM-01").getChildFile("Patches"); }
 
+void Am01Processor::publishUserBankSnapshot()
+{
+    UserBankSnapshot snap;
+    snap.count = std::min((int)userPrograms.size(), UserBankSnapshot::kMaxUserPatches);
+    for (int i = 0; i < snap.count; ++i)
+        snap.progs[(size_t)i] = userPrograms[(size_t)i];
+    userBankSnap_.publish(snap);
+}
+
 void Am01Processor::loadUserPrograms()
 {
     std::vector<Program> progs;
@@ -185,9 +238,9 @@ void Am01Processor::loadUserPrograms()
             found.push_back(f);
         }
     }
-    juce::SpinLock::ScopedLockType lock(progLock);
     userPrograms.swap(progs);
     userFiles.swap(found);
+    publishUserBankSnapshot();
 }
 
 void Am01Processor::rescanUser()
@@ -200,6 +253,7 @@ void Am01Processor::rescanUser()
                 program = i;
                 break;
             }
+    refreshPatchBanks();
     updateHostDisplay(ChangeDetails().withProgramChanged(true));
 }
 
@@ -214,17 +268,508 @@ int Am01Processor::writeProgram(const juce::String &name)
     if (!file.replaceWithText(juce::String(prmWrite(currentProgram())), false, false, "\n"))
         return -1;
     {
-        juce::SpinLock::ScopedLockType lock(progLock);
+        std::lock_guard<std::mutex> lock(liveMutex_);
         std::snprintf(live.name, NAME_LEN, "%s", clean.toRawUTF8());
     }
     loadUserPrograms();
+    refreshPatchBanks();
     for (size_t i = 0; i < userFiles.size(); i++)
         if (userFiles[i] == file) {
             program = NFACTORY + (int)i;
             updateHostDisplay(ChangeDetails().withProgramChanged(true));
+            lastSession_.markDirty();
             return program;
         }
     return -1;
+}
+
+/* ----------------------------------------------------------- commercial suite & tuning --- */
+void Am01Processor::publishRtSettings()
+{
+    rtSettingsBuf_.publish(extendedSettings_.rt);
+    auto *mm = juce::MessageManager::getInstanceWithoutCreating();
+    if (mm == nullptr || mm->isThisTheMessageThread())
+        syncLatencyIfNeeded();
+}
+
+void Am01Processor::publishTuningTable()
+{
+    TuningCentsPod pod{};
+    const double a4Cents = 1200.0 * std::log2(std::clamp(extendedSettings_.rt.masterTuneA4Hz, 415.0, 466.0) / 440.0);
+    pod.masterCents = static_cast<float>(a4Cents + extendedSettings_.rt.masterTuneCents);
+    for (int n = 0; n < 128; ++n) {
+        const double hz = tuningTable_.noteToHz(n, &mtsClient_);
+        const double eqHz = 440.0 * std::pow(2.0, (static_cast<double>(n) - 69.0) / 12.0);
+        pod.cents[(size_t)n] = static_cast<float>(1200.0 * std::log2(std::max(1e-6, hz / eqHz)));
+    }
+    tuningBuf_.publish(pod);
+}
+
+void Am01Processor::syncLatencyIfNeeded()
+{
+    const auto mode = static_cast<suite::SafetyLimiter::Mode>(
+        std::clamp(extendedSettings_.rt.limiterMode, 0, 3));
+    const int desired = (mode == suite::SafetyLimiter::Mode::Lookahead && !extendedSettings_.rt.zeroLatencyMode)
+                            ? suite::SafetyLimiter::kLookaheadSamples
+                            : 0;
+    if (desired == reportedLatency_)
+        return;
+    reportedLatency_ = desired;
+    setLatencySamples(desired);
+}
+
+void Am01Processor::applyExtendedSettings(const suite::ExtendedSettings &s)
+{
+    extendedSettings_ = s;
+    if (!tuningTable_.isCustomLoaded())
+        tuningTable_.resetTo12Tet(s.rt.masterTuneA4Hz, s.rt.masterTuneCents);
+    publishRtSettings();
+    publishTuningTable();
+    lastSession_.markDirty();
+}
+
+bool Am01Processor::loadScalaFiles(const juce::File &scl, const juce::File &kbm)
+{
+    if (!scl.existsAsFile())
+        return false;
+    const std::string sclText = scl.loadFileAsString().toStdString();
+    const std::string kbmText = kbm.existsAsFile() ? kbm.loadFileAsString().toStdString() : std::string{};
+    if (!tuningTable_.loadSclText(sclText, kbmText))
+        return false;
+    extendedSettings_.sclFilePath = scl.getFullPathName();
+    extendedSettings_.kbmFilePath = kbm.existsAsFile() ? kbm.getFullPathName() : juce::String{};
+    publishTuningTable();
+    lastSession_.markDirty();
+    return true;
+}
+
+bool Am01Processor::loadTunFile(const juce::File &tun)
+{
+    if (!tun.existsAsFile())
+        return false;
+    if (!tuningTable_.loadTunText(tun.loadFileAsString().toStdString()))
+        return false;
+    extendedSettings_.tunFilePath = tun.getFullPathName();
+    publishTuningTable();
+    lastSession_.markDirty();
+    return true;
+}
+
+void Am01Processor::resetMicrotuning()
+{
+    tuningTable_.resetTo12Tet(extendedSettings_.rt.masterTuneA4Hz, extendedSettings_.rt.masterTuneCents);
+    extendedSettings_.sclFilePath.clear();
+    extendedSettings_.kbmFilePath.clear();
+    extendedSettings_.tunFilePath.clear();
+    publishTuningTable();
+    lastSession_.markDirty();
+}
+
+void Am01Processor::refreshPatchBanks()
+{
+    std::vector<suite::BankRecord> banks;
+    suite::BankRecord factoryBank;
+    factoryBank.id = "factory";
+    factoryBank.name = "SH-01A Factory (64)";
+    factoryBank.kind = suite::BankKind::Factory;
+    factoryBank.readOnly = true;
+    factoryBank.originalIndex = 0;
+
+    for (int i = 0; i < NFACTORY; ++i) {
+        suite::PatchRecord rec;
+        rec.uri = "factory::" + juce::String(i);
+        rec.bankId = factoryBank.id;
+        rec.bankIndex = 0;
+        rec.slotIndex = i;
+        rec.name = FACTORY[i].name;
+        rec.nativeCategory = (FACTORY[i].p[P_ASSIGN] == AS_POLY) ? "Poly"
+                           : (FACTORY[i].p[P_ASSIGN] == AS_UNISON) ? "Unison"
+                           : (FACTORY[i].p[P_ASSIGN] == AS_CHORD) ? "Chord" : "Mono";
+        rec.stdCategory = suite::mapNativeCategoryToStandard(rec.nativeCategory, rec.name);
+        rec.contentHash = suite::fnv1a64(FACTORY[i].p, sizeof(FACTORY[i].p));
+        rec.readOnly = true;
+        factoryBank.patches.push_back(std::move(rec));
+    }
+    banks.push_back(std::move(factoryBank));
+
+    // Group user patches by folder under patchFolder()
+    const auto root = patchFolder();
+    suite::BankRecord userRoot;
+    userRoot.id = "user_root";
+    userRoot.name = "User Patches";
+    userRoot.kind = suite::BankKind::User;
+    userRoot.readOnly = false;
+    userRoot.originalIndex = 1;
+    userRoot.folderPath = root;
+
+    std::map<juce::String, suite::BankRecord> subBanks;
+    for (size_t i = 0; i < userPrograms.size() && i < userFiles.size(); ++i) {
+        const auto &f = userFiles[i];
+        const auto parent = f.getParentDirectory();
+        suite::PatchRecord rec;
+        rec.name = userPrograms[i].name;
+        rec.slotIndex = NFACTORY + (int)i;
+        rec.nativeCategory = (userPrograms[i].p[P_ASSIGN] == AS_POLY) ? "Poly" : "Mono";
+        rec.stdCategory = suite::mapNativeCategoryToStandard(rec.nativeCategory, rec.name);
+        rec.contentHash = suite::fnv1a64(userPrograms[i].p, sizeof(userPrograms[i].p));
+        rec.readOnly = false;
+        rec.sourceFile = f;
+
+        if (parent == root) {
+            rec.bankId = userRoot.id;
+            rec.bankIndex = 1;
+            rec.uri = "user_root::" + f.getFileNameWithoutExtension();
+            userRoot.patches.push_back(std::move(rec));
+        } else {
+            const auto folderName = parent.getFileName();
+            const auto bid = "user_" + folderName;
+            auto &b = subBanks[bid];
+            if (b.id.isEmpty()) {
+                b.id = bid;
+                b.name = folderName;
+                b.kind = suite::BankKind::User;
+                b.readOnly = false;
+                b.folderPath = parent;
+            }
+            rec.bankId = bid;
+            rec.uri = bid + "::" + f.getFileNameWithoutExtension();
+            b.patches.push_back(std::move(rec));
+        }
+    }
+    banks.push_back(std::move(userRoot));
+
+    if (root.isDirectory()) {
+        for (const auto &dir : root.findChildFiles(juce::File::findDirectories, false)) {
+            const auto bid = "user_" + dir.getFileName();
+            if (subBanks.find(bid) == subBanks.end()) {
+                suite::BankRecord empty;
+                empty.id = bid;
+                empty.name = dir.getFileName();
+                empty.kind = suite::BankKind::User;
+                empty.readOnly = false;
+                empty.folderPath = dir;
+                subBanks[bid] = std::move(empty);
+            }
+        }
+    }
+    int idx = 2;
+    for (auto &kv : subBanks) {
+        kv.second.originalIndex = idx++;
+        banks.push_back(std::move(kv.second));
+    }
+    patchManager_.setBanks(std::move(banks));
+}
+
+bool Am01Processor::loadPatchRecord(const suite::PatchRecord &rec)
+{
+    if (rec.bankId == "factory" && rec.slotIndex >= 0 && rec.slotIndex < NFACTORY) {
+        setCurrentProgram(rec.slotIndex);
+        patchManager_.recordRecent(rec.uri);
+        return true;
+    }
+    if (rec.slotIndex >= NFACTORY && rec.slotIndex < programCount()) {
+        setCurrentProgram(rec.slotIndex);
+        patchManager_.recordRecent(rec.uri);
+        return true;
+    }
+    if (rec.sourceFile.existsAsFile()) {
+        const bool ok = importPatchFile(rec.sourceFile);
+        if (ok)
+            patchManager_.recordRecent(rec.uri);
+        return ok;
+    }
+    return false;
+}
+
+bool Am01Processor::importPatchFile(const juce::File &file)
+{
+    if (!file.existsAsFile())
+        return false;
+    const auto ext = file.getFileExtension().toLowerCase();
+    if (ext == ".scl")
+        return loadScalaFiles(file);
+    if (ext == ".tun")
+        return loadTunFile(file);
+    if (ext == ".zip") {
+        std::vector<juce::File> extracted;
+        const auto dest = patchFolder().getChildFile(file.getFileNameWithoutExtension());
+        if (!suite::PatchBankManager::extractZipToFolder(file, dest, extracted))
+            return false;
+        rescanUser();
+        return true;
+    }
+    if (ext == ".fxp") {
+        juce::String name;
+        juce::MemoryBlock chunk;
+        if (!suite::PatchBankManager::readFxpChunk(file, name, chunk))
+            return false;
+        return applyPatchSnapshot(chunk);
+    }
+    juce::MemoryBlock mb;
+    if (!file.loadFileAsData(mb) || mb.getSize() == 0)
+        return false;
+    Program p;
+    std::snprintf(p.name, NAME_LEN, "%s", file.getFileNameWithoutExtension().substring(0, NAME_LEN - 1).toRawUTF8());
+    if (!prmParse((const char *)mb.getData(), mb.getSize(), p))
+        return false;
+    applyProgram(p, true);
+    recordUndoCheckpoint("Import PRM");
+    return true;
+}
+
+bool Am01Processor::exportCurrentPatchPrm(const juce::File &destPrm)
+{
+    destPrm.getParentDirectory().createDirectory();
+    return destPrm.replaceWithText(juce::String(prmWrite(currentProgram())), false, false, "\n");
+}
+
+bool Am01Processor::exportPatchPackZip(const juce::File &destZip)
+{
+    std::vector<juce::File> files = userFiles;
+    if (patchManager_.databaseFile().existsAsFile())
+        files.push_back(patchManager_.databaseFile());
+    if (files.empty()) {
+        const auto tmp = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                             .getChildFile(juce::File::createLegalFileName(programName()) + ".PRM");
+        exportCurrentPatchPrm(tmp);
+        files.push_back(tmp);
+        const bool ok = suite::PatchBankManager::exportFilesToZip(destZip, files);
+        tmp.deleteFile();
+        return ok;
+    }
+    return suite::PatchBankManager::exportFilesToZip(destZip, files);
+}
+
+bool Am01Processor::createUserBank(const juce::String &name)
+{
+    const auto clean = juce::File::createLegalFileName(name.trim());
+    if (clean.isEmpty())
+        return false;
+    if (!patchFolder().getChildFile(clean).createDirectory())
+        return false;
+    refreshPatchBanks();
+    return true;
+}
+
+bool Am01Processor::renameUserBank(const juce::String &bankId, const juce::String &newName)
+{
+    const auto clean = juce::File::createLegalFileName(newName.trim());
+    if (clean.isEmpty() || bankId == "factory" || bankId == "user_root")
+        return false;
+    for (const auto &b : patchManager_.banks()) {
+        if (b.id != bankId || b.readOnly || !b.folderPath.isDirectory())
+            continue;
+        const auto dst = b.folderPath.getSiblingFile(clean);
+        if (dst.exists() || !b.folderPath.moveFileTo(dst))
+            return false;
+        rescanUser();
+        return true;
+    }
+    return false;
+}
+
+bool Am01Processor::duplicateUserBank(const juce::String &bankId)
+{
+    if (bankId == "factory")
+        return false;
+    for (const auto &b : patchManager_.banks()) {
+        if (b.id != bankId || !b.folderPath.isDirectory())
+            continue;
+        const auto dst = patchFolder().getNonexistentChildFile(b.name + " Copy", "");
+        if (!b.folderPath.copyDirectoryTo(dst))
+            return false;
+        rescanUser();
+        return true;
+    }
+    return false;
+}
+
+bool Am01Processor::deleteUserBank(const juce::String &bankId)
+{
+    if (bankId == "factory" || bankId == "user_root")
+        return false;
+    for (const auto &b : patchManager_.banks()) {
+        if (b.id != bankId || b.readOnly || !b.folderPath.isDirectory())
+            continue;
+        if (!b.folderPath.deleteRecursively())
+            return false;
+        rescanUser();
+        return true;
+    }
+    return false;
+}
+
+void Am01Processor::initPatch()
+{
+    Program p;
+    programInit(p);
+    std::snprintf(p.name, NAME_LEN, "Init");
+    applyProgram(p, true);
+    recordUndoCheckpoint("Init Patch");
+}
+
+void Am01Processor::revertPatch()
+{
+    if (program >= 0 && program < programCount()) {
+        applyProgram(storedProgram(), true);
+        recordUndoCheckpoint("Revert Patch");
+    }
+}
+
+void Am01Processor::mutatePatch(float amount01)
+{
+    suite::PatchBankManager::mutateApvtsParameters(
+        apvts, amount01,
+        [this](const juce::String &id) { return midiCc.isLocked(id); },
+        [](const juce::String &id) {
+            return id == "volume" || id == "host_sync" || id == "quality" || id == "voices"
+                || id == "arp" || id == "seq_play" || id == "tempo";
+        },
+        static_cast<uint32_t>(juce::Time::getHighResolutionTicks()));
+    recordUndoCheckpoint("Mutate");
+}
+
+void Am01Processor::copyPatchClipboard() { patchClipboard_ = capturePatchSnapshot(); }
+bool Am01Processor::pastePatchClipboard()
+{
+    if (patchClipboard_.getSize() == 0)
+        return false;
+    const bool ok = applyPatchSnapshot(patchClipboard_);
+    if (ok)
+        recordUndoCheckpoint("Paste Patch");
+    return ok;
+}
+
+void Am01Processor::triggerAutoAudition() { command(C_AUDITION, 48); }
+
+juce::MemoryBlock Am01Processor::capturePatchSnapshot()
+{
+    auto state = apvts.copyState();
+    state.setProperty("program", program, nullptr);
+    state.setProperty("patchName", programName(), nullptr);
+    juce::MemoryBlock mb;
+    if (auto xml = state.createXml())
+        copyXmlToBinary(*xml, mb);
+    return mb;
+}
+
+bool Am01Processor::applyPatchSnapshot(const juce::MemoryBlock &mb)
+{
+    if (mb.getSize() == 0)
+        return false;
+    auto xml = getXmlFromBinary(mb.getData(), (int)mb.getSize());
+    if (xml == nullptr || !xml->hasTagName(apvts.state.getType()))
+        return false;
+    auto state = juce::ValueTree::fromXml(*xml);
+    applyingSnapshot_ = true;
+    program = juce::jlimit(0, juce::jmax(0, programCount() - 1), (int)state.getProperty("program", program));
+    const juce::String name = state.getProperty("patchName", programName()).toString();
+    apvts.replaceState(state);
+    Program p = currentProgram();
+    std::snprintf(p.name, NAME_LEN, "%s", name.substring(0, NAME_LEN - 1).toRawUTF8());
+    applyProgram(p, false);
+    applyingSnapshot_ = false;
+    lastSession_.markDirty();
+    return true;
+}
+
+void Am01Processor::recordUndoCheckpoint(const juce::String &label)
+{
+    if (applyingSnapshot_)
+        return;
+    undoMgr_.pushSnapshot(capturePatchSnapshot(), label);
+}
+
+bool Am01Processor::undo()
+{
+    juce::MemoryBlock snap;
+    if (!undoMgr_.undo(snap))
+        return false;
+    return applyPatchSnapshot(snap);
+}
+
+bool Am01Processor::redo()
+{
+    juce::MemoryBlock snap;
+    if (!undoMgr_.redo(snap))
+        return false;
+    return applyPatchSnapshot(snap);
+}
+
+void Am01Processor::selectAbSlot(int slot)
+{
+    abSlots_.selectSlot(
+        slot,
+        [this] { return capturePatchSnapshot(); },
+        [this](const juce::MemoryBlock &mb) { applyPatchSnapshot(mb); });
+}
+
+void Am01Processor::copyAbSlot()
+{
+    abSlots_.copyActiveToOther([this] { return capturePatchSnapshot(); });
+}
+
+juce::File Am01Processor::renderPreviewWav()
+{
+    constexpr double sr = 44100.0;
+    constexpr int totalSamples = 44100 * 2;
+    am::Engine offline;
+    offline.prepare(sr);
+    offline.setPatch(currentProgram());
+    for (int i = NPATCH; i < NPARAM; ++i)
+        offline.setParam(i, value(i));
+    juce::AudioBuffer<float> buf(2, totalSamples);
+    buf.clear();
+    offline.noteOn(48, 0.9f, 1);
+    offline.render(buf.getWritePointer(0), buf.getWritePointer(1), 44100);
+    offline.noteOff(48, 1);
+    offline.render(buf.getWritePointer(0) + 44100, buf.getWritePointer(1) + 44100, 44100);
+
+    float vol = midiCc.valueFor("volume");
+    buf.applyGain(vol * vol * 2.0f);
+    return suite::WavDragButton::writeTempWav("OpenAM-01-" + programName(), buf, sr);
+}
+
+juce::File Am01Processor::renderArpSeqMidiFile()
+{
+    juce::MidiFile mf;
+    mf.setTicksPerQuarterNote(480);
+    juce::MidiMessageSequence seq;
+    const SeqData sq = seqOut_.read();
+    const int stepTicks = 120; // 1/16th default
+    if (sq.length > 0) {
+        for (int i = 0; i < sq.length; ++i) {
+            if (sq.kind[i] == SK_REST)
+                continue;
+            const double start = (double)i * stepTicks;
+            const double dur = (i + 1 < sq.length && sq.kind[i + 1] == SK_LEGATO) ? stepTicks * 1.05 : stepTicks * 0.85;
+            seq.addEvent(juce::MidiMessage::noteOn(1, (int)sq.note[i], (juce::uint8)100), start);
+            seq.addEvent(juce::MidiMessage::noteOff(1, (int)sq.note[i]), start + dur);
+        }
+    } else {
+        // Export an arpeggiator chord pattern based on current Arp mode
+        const int baseNotes[4] = {48, 52, 55, 60};
+        for (int i = 0; i < 16; ++i) {
+            const int idx = (value(P_ARP) == ARP_DOWN) ? (3 - (i % 4)) : (i % 4);
+            const int oct = (value(P_ARP_RANGE) && ((i / 4) & 1)) ? 12 : 0;
+            const int note = baseNotes[idx] + oct;
+            seq.addEvent(juce::MidiMessage::noteOn(1, note, (juce::uint8)100), (double)i * stepTicks);
+            seq.addEvent(juce::MidiMessage::noteOff(1, note), (double)i * stepTicks + stepTicks * 0.8);
+        }
+    }
+    seq.updateMatchedPairs();
+    mf.addTrack(seq);
+
+    const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("OpenAM-01-clips");
+    dir.createDirectory();
+    const auto dest = dir.getChildFile("OpenAM-01-pattern-" + juce::String(juce::Time::currentTimeMillis()) + ".mid");
+    if (auto out = dest.createOutputStream()) {
+        out->setPosition(0);
+        out->truncate();
+        if (mf.writeTo(*out))
+            return dest;
+    }
+    return {};
 }
 
 /* ------------------------------------------------------------------------------- the block --- */
@@ -235,68 +780,140 @@ bool Am01Processor::isBusesLayoutSupported(const BusesLayout &layouts) const
 
 void Am01Processor::prepareToPlay(double sampleRate, int)
 {
+    preparedRate_ = sampleRate;
     uiMidi.reset(sampleRate);
     engine.prepare(sampleRate);
-    pcProgram.store(-1);
-    pcDone.store(pcSeq.load());
-    Program cur = currentProgram();                  /* (it takes the lock itself: not inside it) */
-    {
-        juce::SpinLock::ScopedLockType lock(progLock);
-        pending = cur;
-    }
-    pendingSet.store(true);
-    for (int i = NPATCH; i < NPARAM; i++)            /* (the performance controls: sent again below) */
+    postFx_.prepare(sampleRate);
+    safetyLimiter_.prepare(sampleRate);
+    pcProgram.store(-1, std::memory_order_relaxed);
+    pcDone.store(pcSeq.load(std::memory_order_acquire), std::memory_order_release);
+    patchQueue_.push(currentProgram());
+    for (int i = NPATCH; i < NPARAM; i++)
         sent[i] = -1;
     lastGain = -1.0f;
+    ccVolScale_ = 1.0f;
+    ccExprScale_ = 1.0f;
+    syncLatencyIfNeeded();
 }
 
 void Am01Processor::reset()
 {
     engine.panic();
+    postFx_.reset();
+    safetyLimiter_.reset();
     keyboardState.allNotesOff(0);
-    if (pcSeq.load() != pcDone.load()) {
-        pcProgram.store(-1);
-        pcDone.store(pcSeq.load());
-        Program cur = currentProgram();
-        {
-            juce::SpinLock::ScopedLockType lock(progLock);
-            pending = cur;
-        }
-        pendingSet.store(true);
+    ccVolScale_ = 1.0f;
+    ccExprScale_ = 1.0f;
+    if (pcSeq.load(std::memory_order_acquire) != pcDone.load(std::memory_order_acquire)) {
+        pcProgram.store(-1, std::memory_order_relaxed);
+        pcDone.store(pcSeq.load(std::memory_order_acquire), std::memory_order_release);
+        patchQueue_.push(currentProgram());
     }
     for (int i = 0; i < NPARAM; i++)
         sent[i] = -1;
     lastGain = -1.0f;
 }
 
-void Am01Processor::handleMidi(const juce::MidiMessage &m)
+void Am01Processor::handleMidi(const juce::MidiMessage &m, bool ccConsumed)
 {
-    if (m.isNoteOn())
-        engine.noteOn(m.getNoteNumber());
-    else if (m.isNoteOff())
-        engine.noteOff(m.getNoteNumber());
-    else if (m.isPitchWheel()) {
+    const int ch = m.getChannel();
+    const bool mpeMember = audioRt_.mpeEnabled && ((audioRt_.mpeLowerZone && ch >= 2 && ch <= 1 + audioRt_.mpeMemberChannels)
+                                                   || (!audioRt_.mpeLowerZone && ch <= 15 && ch >= 16 - audioRt_.mpeMemberChannels));
+    if (m.isNoteOn()) {
+        int note = m.getNoteNumber();
+        const auto st = static_cast<suite::ScaleLockType>(audioRt_.scaleLockType);
+        if (st != suite::ScaleLockType::Off)
+            note = suite::applyScaleLock(note, audioRt_.scaleLockRoot, st);
+        const float vel = suite::shapeCurve01(m.getFloatVelocity(), audioRt_.velocityCurve);
+        engine.noteOn(note, vel, ch);
+        return;
+    }
+    if (m.isNoteOff()) {
+        int note = m.getNoteNumber();
+        const auto st = static_cast<suite::ScaleLockType>(audioRt_.scaleLockType);
+        if (st != suite::ScaleLockType::Off)
+            note = suite::applyScaleLock(note, audioRt_.scaleLockRoot, st);
+        engine.noteOff(note, ch);
+        return;
+    }
+    if (m.isPitchWheel()) {
         const float bend = (float)(m.getPitchWheelValue() - 8192) / 8192.0f;
-        engine.bend(bend);
-        pitchBendNow.store(bend, std::memory_order_relaxed);
-    } else if (m.isSustainPedalOn() || m.isSustainPedalOff())
-        engine.sustain(m.isSustainPedalOn());
-    else if (m.isAllNotesOff() || m.isAllSoundOff())
+        if (mpeMember) {
+            engine.mpePitchBend(ch, bend);
+        } else {
+            engine.bend(bend);
+            pitchBendNow.store(bend, std::memory_order_relaxed);
+        }
+        return;
+    }
+    if (m.isChannelPressure()) {
+        const float p = suite::shapeCurve01((float)m.getChannelPressureValue() / 127.0f, audioRt_.aftertouchCurve);
+        if (mpeMember)
+            engine.mpePressure(ch, p);
+        else
+            engine.channelPressure(p);
+        return;
+    }
+    if (m.isAftertouch()) {
+        const float p = suite::shapeCurve01((float)m.getAfterTouchValue() / 127.0f, audioRt_.aftertouchCurve);
+        engine.polyAftertouch(m.getNoteNumber(), p);
+        return;
+    }
+    if (m.isProgramChange()) {
+        if (!audioRt_.ignoreProgramChange)
+            programChange(m.getProgramChangeNumber());
+        return;
+    }
+    if (!m.isController())
+        return;
+
+    const int cc = m.getControllerNumber();
+    const int val = m.getControllerValue();
+    if (cc == 120) {
+        engine.panic();
+        keyboardState.allNotesOff(0);
+        return;
+    }
+    if (cc == 123) {
         engine.allOff();
-    else if (m.isProgramChange())
-        programChange(m.getProgramChangeNumber());
-    else if (m.isController()) {
-        switch (m.getControllerNumber()) {
-        case 0: bankMsb = m.getControllerValue(); break;
-        case 32: bankLsb = m.getControllerValue(); break;
-        case 1: {
-            const float mw = (float)m.getControllerValue() / 127.0f;
-            engine.modWheel(mw);
-            modWheelNow.store(mw, std::memory_order_relaxed);
-            break;
-        }
-        default: break;
-        }
+        return;
+    }
+    if (cc == 121) {
+        engine.resetControllers();
+        ccVolScale_ = 1.0f;
+        ccExprScale_ = 1.0f;
+        pitchBendNow.store(0.0f, std::memory_order_relaxed);
+        modWheelNow.store(0.0f, std::memory_order_relaxed);
+        midiCc.clearPerformance();
+        sendParams();
+        return;
+    }
+    if (cc == 0) { bankMsb = val; return; }
+    if (cc == 32) { bankLsb = val; return; }
+    if (ccConsumed)
+        return;
+
+    if (cc == 64) {
+        const bool down = audioRt_.sustainInverted ? (val < 64) : (val >= 64);
+        engine.sustain(down);
+        return;
+    }
+    if (cc == 1) {
+        const float mw = (float)val / 127.0f;
+        engine.modWheel(mw);
+        modWheelNow.store(mw, std::memory_order_relaxed);
+        return;
+    }
+    if (cc == 7) {
+        ccVolScale_ = (float)val / 127.0f;
+        return;
+    }
+    if (cc == 11) {
+        ccExprScale_ = (float)val / 127.0f;
+        return;
+    }
+    if (cc == 74 && mpeMember) {
+        engine.mpeSlide(ch, (float)val / 127.0f);
     }
 }
 
@@ -304,14 +921,16 @@ void Am01Processor::programChange(int pc)
 {
     const int index = (bankMsb * 128 + bankLsb) * 128 + pc;
     Program p;
-    bool found = index < NFACTORY;
-    if (found)
+    bool found = index >= 0 && index < NFACTORY;
+    if (found) {
         p = FACTORY[index];
-    else {
-        juce::SpinLock::ScopedTryLockType lock(progLock);   /* (a user patch: only if the list is not being read in) */
-        found = lock.isLocked() && index - NFACTORY < (int)userPrograms.size();
-        if (found)
-            p = userPrograms[(size_t)(index - NFACTORY)];
+    } else if (index >= NFACTORY) {
+        const auto &snap = userBankSnap_.read();
+        const int uIdx = index - NFACTORY;
+        if (uIdx >= 0 && uIdx < snap.count) {
+            p = snap.progs[(size_t)uIdx];
+            found = true;
+        }
     }
     if (!found)
         return;
@@ -321,7 +940,11 @@ void Am01Processor::programChange(int pc)
         else
             midiCc.clearOverride(params[i]->paramID);
     }
-    engine.setPatch(p);                          /* the sound from this sample on */
+    for (int i = NPATCH; i < NPARAM; i++) {
+        if (!midiCc.isLocked(params[i]->paramID))
+            midiCc.clearOverride(params[i]->paramID);
+    }
+    engine.setPatch(p);
     for (int i = 0; i < NPATCH; i++) {
         sent[i] = p.p[i];
         pcStale[i] = midiCc.isLocked(params[i]->paramID) ? (int16_t)-32768 : (int16_t)value(i);
@@ -336,25 +959,26 @@ void Am01Processor::programChange(int pc)
         sent[P_VCF_HPF] = 0;
         pcStaleHpf = (int16_t)value(P_VCF_HPF);
     }
-    pcProgram.store(index);
-    pcSeq.fetch_add(1);
+    pcProgram.store(index, std::memory_order_release);
+    pcSeq.fetch_add(1, std::memory_order_acq_rel);
 }
 
 void Am01Processor::timerCallback()
 {
-    const uint32_t seq = pcSeq.load();
-    const int index = pcProgram.exchange(-1);
+    const uint32_t seq = pcSeq.load(std::memory_order_acquire);
+    const int index = pcProgram.exchange(-1, std::memory_order_acq_rel);
     if (index >= 0 && index < programCount()) {
         program = index;
-        applyProgram(storedProgram(), true, false); /* engine already applied PC sample-accurately on audio thread */
+        applyProgram(storedProgram(), true, false);
         updateHostDisplay(ChangeDetails().withProgramChanged(true));
     }
-    pcDone.store(seq);
+    pcDone.store(seq, std::memory_order_release);
+    syncLatencyIfNeeded();
 }
 
 void Am01Processor::sendParams()
 {
-    const bool pcWaiting = pcSeq.load() != pcDone.load();   /* (a program change the host has not caught up with) */
+    const bool pcWaiting = pcSeq.load(std::memory_order_acquire) != pcDone.load(std::memory_order_acquire);
     for (int i = 0; i < NPARAM; i++) {
         int v = value(i);
         if (pcWaiting) {
@@ -377,19 +1001,37 @@ void Am01Processor::sendParams()
 void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffer &midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    const auto t0 = std::chrono::steady_clock::now();
     const int n = buffer.getNumSamples();
-    float *L = buffer.getWritePointer(0), *R = buffer.getWritePointer(buffer.getNumChannels() > 1 ? 1 : 0);
+    if (n <= 0 || buffer.getNumChannels() <= 0)
+        return;
+    float *L = buffer.getWritePointer(0);
+    float *R = buffer.getWritePointer(buffer.getNumChannels() > 1 ? 1 : 0);
 
-    /* a whole patch (a program change, a project), a sequence, a KEY TRANSPOSE from the project */
-    if (pendingSet.exchange(false)) {
-        Program p;
-        {
-            juce::SpinLock::ScopedLockType lock(progLock);
-            p = pending;
-        }
-        engine.setPatch(p);
+    // Wait-free RT settings & tuning updates
+    audioRt_ = rtSettingsBuf_.read();
+    const auto &tun = tuningBuf_.read();
+    engine.setMpeConfig(audioRt_.mpeEnabled, static_cast<float>(audioRt_.mpePitchBendRange));
+    engine.setMasterTuneCents(tun.masterCents);
+    engine.setTuningCents(tun.cents.data());
+    engine.setVintageDriftScale(audioRt_.vintageDrift * 2.0f);
+    engine.setStereoVoiceSpread(audioRt_.voiceSpread);
+    engine.setPolyphonyLimitOverride(audioRt_.polyphonyLimit);
+    engine.setVoiceStealMode(audioRt_.voiceStealPriority);
+    engine.setNotePriorityOverride(audioRt_.notePriority);
+    engine.setPitchBendRangeOverride(audioRt_.pitchBendRangeOverride);
+    const int qIdx = isNonRealtime() ? audioRt_.offlineQuality : audioRt_.realtimeQuality;
+    engine.setQualityOverride(qIdx == 0 ? 1 : (qIdx == 2 ? 4 : 0));
+
+    // Lock-free SPSC patch & sequence queues
+    Program nextPatch;
+    bool gotPatch = false;
+    while (patchQueue_.pop(nextPatch))
+        gotPatch = true;
+    if (gotPatch) {
+        engine.setPatch(nextPatch);
         for (int i = 0; i < NPATCH; i++)
-            sent[i] = p.p[i];
+            sent[i] = nextPatch.p[i];
         if (midiCc.isLocked(params[P_VCF_HPF]->paramID)) {
             const int hpf = value(P_VCF_HPF);
             engine.setParam(P_VCF_HPF, hpf);
@@ -398,47 +1040,59 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
             sent[P_VCF_HPF] = 0;
         }
     }
-    if (seqPendingSet.exchange(false)) {
-        juce::SpinLock::ScopedLockType lock(progLock);
-        engine.setSeq(seqPending);
-    }
-    int kt = keyTransPending.exchange(-100);
+    SeqData nextSeq;
+    bool gotSeq = false;
+    while (seqQueue_.pop(nextSeq))
+        gotSeq = true;
+    if (gotSeq)
+        engine.setSeq(nextSeq);
+
+    const int kt = keyTransPending.exchange(-100, std::memory_order_acq_rel);
     if (kt != -100)
         engine.setKeyTranspose(kt);
     sendParams();
 
-    /* the panel's commands */
-    {
-        int s1, n1, s2, n2;
-        fifo.prepareToRead(fifo.getNumReady(), s1, n1, s2, n2);
-        auto run = [&](const Command &c) {
-            switch (c.c) {
-            case C_LOAD: engine.seqLoad(c.v != 0); break;
-            case C_REST: engine.seqRest(); break;
-            case C_LEGATO: engine.seqLegato(); break;
-            case C_KEY_TRANSPOSE:
-                if (c.v < 0) {
-                    engine.setKeyTranspose(0);
-                    engine.armKeyTranspose(false);
-                } else {
-                    engine.armKeyTranspose(c.v != 0);
-                }
-                break;
-            case C_PANIC:
-                engine.panic();
-                keyboardState.allNotesOff(0);
-                break;
-            default: break;
+    // Lock-free SPSC panel commands
+    Command cmd{};
+    while (cmdQueue_.pop(cmd)) {
+        switch (cmd.c) {
+        case C_LOAD: engine.seqLoad(cmd.v != 0); break;
+        case C_REST: engine.seqRest(); break;
+        case C_LEGATO: engine.seqLegato(); break;
+        case C_KEY_TRANSPOSE:
+            if (cmd.v < 0) {
+                engine.setKeyTranspose(0);
+                engine.armKeyTranspose(false);
+            } else {
+                engine.armKeyTranspose(cmd.v != 0);
             }
-        };
-        for (int i = 0; i < n1; i++)
-            run(cmds[(size_t)(s1 + i)]);
-        for (int i = 0; i < n2; i++)
-            run(cmds[(size_t)(s2 + i)]);
-        fifo.finishedRead(n1 + n2);
+            break;
+        case C_PANIC:
+            engine.panic();
+            postFx_.reset();
+            safetyLimiter_.reset();
+            keyboardState.allNotesOff(0);
+            midiCc.clearPerformance();
+            ccVolScale_ = 1.0f;
+            ccExprScale_ = 1.0f;
+            auditionSamplesLeft_ = 0;
+            break;
+        case C_AUDITION:
+            engine.noteOn(cmd.v > 0 ? cmd.v : 48, 0.85f, 1);
+            auditionSamplesLeft_ = std::max(1, (int)(preparedRate_ * 0.35));
+            break;
+        default: break;
+        }
     }
 
-    /* the host's tempo and position */
+    if (auditionSamplesLeft_ > 0) {
+        auditionSamplesLeft_ -= n;
+        if (auditionSamplesLeft_ <= 0) {
+            auditionSamplesLeft_ = 0;
+            engine.noteOff(48, 1);
+        }
+    }
+
     double bpm = 120.0, ppq = 0.0;
     bool playing = false;
     if (auto *ph = getPlayHead())
@@ -453,6 +1107,9 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
 
     uiMidi.removeNextBlockOfMessages(midi, n);
     keyboardState.processNextMidiBuffer(midi, 0, n, true);
+    engine.beginRenderBlock();
+
+    const int chFilter = audioRt_.midiChannelFilter;
     int done = 0;
     for (const auto meta : midi) {
         int at = juce::jlimit(0, n, meta.samplePosition);
@@ -461,14 +1118,66 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
             done = at;
         }
         auto m = meta.getMessage();
-        handleMidi(m);
-        if (m.isController() && midiCc.applyCc(m.getControllerNumber(), m.getControllerValue()))
-            sendParams();                        /* (a mapped controller: the sound from this sample on) */
+        if (chFilter > 0 && !audioRt_.mpeEnabled && m.getChannel() > 0 && m.getChannel() != chFilter)
+            continue;
+        // Phase 0 fix: evaluate midiCc BEFORE built-in handleMidi CC handling so remapped CCs never double-trigger
+        bool ccConsumed = false;
+        if (m.isController()) {
+            const int ccNum = m.getControllerNumber();
+            if (ccNum != 120 && ccNum != 121 && ccNum != 123 && ccNum != 0 && ccNum != 32) {
+                ccConsumed = midiCc.applyCc(ccNum, m.getControllerValue());
+                if (ccConsumed)
+                    sendParams();
+            }
+        }
+        handleMidi(m, ccConsumed);
     }
     if (n > done)
         engine.render(L + done, R + done, n - done);
 
-    /* for the editor and the project */
+    // Emit live Arp/Seq MIDI output
+    midi.clear();
+    const int nOut = engine.midiOutEventsCount();
+    const auto *outEv = engine.midiOutEvents();
+    for (int i = 0; i < nOut; ++i) {
+        const int pos = juce::jlimit(0, std::max(0, n - 1), outEv[i].sampleOffset);
+        if (outEv[i].noteOn)
+            midi.addEvent(juce::MidiMessage::noteOn(1, outEv[i].note, (juce::uint8)100), pos);
+        else
+            midi.addEvent(juce::MidiMessage::noteOff(1, outEv[i].note), pos);
+    }
+
+    // Optional studio Post-FX Rack (bypassed by default)
+    postFx_.process(L, R, n, audioRt_.postFx, bpm);
+
+    // Panel volume + CC 7 / CC 11 + Safety Limiter + Master Trim
+    const float vol = midiCc.valueFor("volume");
+    const float gain = vol * vol * 2.0f * ccVolScale_ * ccExprScale_;
+    if (lastGain < 0.0f)
+        lastGain = gain;
+    for (int c = 0; c < juce::jmin(2, buffer.getNumChannels()); c++)
+        buffer.applyGainRamp(c, 0, n, lastGain, gain);
+    lastGain = gain;
+
+    const auto limMode = audioRt_.zeroLatencyMode
+                             ? (audioRt_.limiterMode == static_cast<int>(suite::SafetyLimiter::Mode::Lookahead)
+                                    ? suite::SafetyLimiter::Mode::Brickwall
+                                    : static_cast<suite::SafetyLimiter::Mode>(std::clamp(audioRt_.limiterMode, 0, 3)))
+                             : static_cast<suite::SafetyLimiter::Mode>(std::clamp(audioRt_.limiterMode, 0, 3));
+    safetyLimiter_.setMode(limMode);
+    safetyLimiter_.setMasterVolumeDb(audioRt_.masterVolumeDb);
+    safetyLimiter_.setCeilingDb(audioRt_.limiterCeilingDb);
+    safetyLimiter_.process(L, R, n);
+
+    // Standalone quick metronome & WAV recorder tap
+    auto &bridge = suite::StandaloneAudioBridge::instance();
+    bridge.mixMetronomeIfEnabled(L, buffer.getNumChannels() > 1 ? R : nullptr, n, preparedRate_);
+    bridge.tapAudioBlock(buffer.getArrayOfReadPointers(), buffer.getNumChannels(), n);
+
+    for (int c = 2; c < buffer.getNumChannels(); c++)
+        buffer.clear(c, 0, n);
+
+    // Wait-free telemetry
     voicesNow.store(engine.voicesSounding(), std::memory_order_relaxed);
     seqStepNow.store(engine.seqStep(), std::memory_order_relaxed);
     seqLengthNow.store(engine.seq().length, std::memory_order_relaxed);
@@ -478,21 +1187,18 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
     beatLed.store(engine.clockBeat(), std::memory_order_relaxed);
     bpmNow.store(engine.bpmNow(), std::memory_order_relaxed);
     lfoNow.store(engine.lfoValue(), std::memory_order_relaxed);
-    {
-        juce::SpinLock::ScopedTryLockType lock(progLock);
-        if (lock.isLocked() && !seqPendingSet.load())
-            seqLive = engine.seq();
-    }
+    seqOut_.publish(engine.seq());
 
-    float vol = midiCc.valueFor("volume");
-    float gain = vol * vol * 2.0f;
-    if (lastGain < 0.0f)
-        lastGain = gain;
-    for (int c = 0; c < juce::jmin(2, buffer.getNumChannels()); c++)
-        buffer.applyGainRamp(c, 0, n, lastGain, gain);
-    lastGain = gain;
-    for (int c = 2; c < buffer.getNumChannels(); c++)
-        buffer.clear(c, 0, n);
+    peakL.store(safetyLimiter_.peakL(), std::memory_order_relaxed);
+    peakR.store(safetyLimiter_.peakR(), std::memory_order_relaxed);
+    limiterGrDb.store(safetyLimiter_.gainReductionDb(), std::memory_order_relaxed);
+    if (safetyLimiter_.clipped())
+        clipHold.store(true, std::memory_order_relaxed);
+
+    const double elapsedUs = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+    const double budgetUs = (static_cast<double>(n) / std::max(8000.0, preparedRate_)) * 1.0e6;
+    if (budgetUs > 0.0)
+        cpuPercent.store(static_cast<float>(std::clamp(elapsedUs * 100.0 / budgetUs, 0.0, 100.0)), std::memory_order_relaxed);
 }
 
 /* ------------------------------------------------------------------------------ state --- */
@@ -508,20 +1214,25 @@ void Am01Processor::getStateInformation(juce::MemoryBlock &destData)
     auto *pg = xml->createNewChildElement("PATCH");
     pg->setAttribute("name", programName());
     pg->addTextElement(juce::String(prmWrite(currentProgram())));
-    SeqData s;
-    {
-        juce::SpinLock::ScopedLockType lock(progLock);
-        s = seqLive;
-    }
+    const SeqData s = seqOut_.read();
     xml->createNewChildElement("SEQUENCE")->setAttribute("data", juce::MemoryBlock(&s, sizeof s).toBase64Encoding());
+    if (auto ext = extendedSettings_.toXml())
+        xml->addChildElement(ext.release());
+    abSlots_.captureCurrentIntoActive(capturePatchSnapshot());
+    if (auto abXml = abSlots_.toXml())
+        xml->addChildElement(abXml.release());
     copyXmlToBinary(*xml, destData);
 }
 
 void Am01Processor::setStateInformation(const void *data, int sizeInBytes)
 {
+    if (lastSession_.shouldIgnoreIncomingState())
+        return;
     std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, sizeInBytes));
     if (!xml || !xml->hasTagName(apvts.state.getType()))
         return;
+
+    auto suppress = lastSession_.suppressMarkingDirty();
     Program p;
     bool hasPatch = false;
     if (auto *pg = xml->getChildByName("PATCH")) {
@@ -533,13 +1244,26 @@ void Am01Processor::setStateInformation(const void *data, int sizeInBytes)
     if (auto *sq = xml->getChildByName("SEQUENCE")) {
         juce::MemoryBlock mb;
         if (mb.fromBase64Encoding(sq->getStringAttribute("data")) && mb.getSize() == sizeof(SeqData)) {
-            juce::SpinLock::ScopedLockType lock(progLock);
-            std::memcpy(&seqPending, mb.getData(), sizeof(SeqData));
-            seqLive = seqPending;
-            seqPendingSet.store(true);
+            SeqData loadedSeq{};
+            std::memcpy(&loadedSeq, mb.getData(), sizeof(SeqData));
+            seqOut_.publish(loadedSeq);
+            seqQueue_.push(loadedSeq);
         }
         xml->removeChildElement(sq, true);
     }
+    if (auto *ext = xml->getChildByName("OpenAMExtendedSettings")) {
+        extendedSettings_.fromXml(ext);
+        if (!tuningTable_.isCustomLoaded())
+            tuningTable_.resetTo12Tet(extendedSettings_.rt.masterTuneA4Hz, extendedSettings_.rt.masterTuneCents);
+        publishRtSettings();
+        publishTuningTable();
+        xml->removeChildElement(ext, true);
+    }
+    if (auto *abEl = xml->getChildByName("OpenAMAbCompare")) {
+        abSlots_.fromXml(abEl);
+        xml->removeChildElement(abEl, true);
+    }
+
     auto state = juce::ValueTree::fromXml(*xml);
     midiCc.restoreState(state);
     state.removeChild(state.getChildWithName("MidiCcMappings"), nullptr);
@@ -547,13 +1271,18 @@ void Am01Processor::setStateInformation(const void *data, int sizeInBytes)
     program = juce::jlimit(0, juce::jmax(0, programCount() - 1), (int)state.getProperty("program", 0));
     uiScale = (float)(double)state.getProperty("uiScale", 0.75);
     uiScaleSet = (bool)state.getProperty("uiScaleSet", false);
-    keyTransPending.store((int)state.getProperty("keyTranspose", 0));
+    keyTransPending.store((int)state.getProperty("keyTranspose", 0), std::memory_order_release);
     apvts.replaceState(state);
     if (hasPatch) {
-        for (int i = 0; i < NPATCH; i++)             /* (the values came with the state; the name with the patch) */
+        for (int i = 0; i < NPATCH; i++)
             p.p[i] = (int16_t)value(i);
         applyProgram(p, false);
     }
+    const auto restoredSnap = capturePatchSnapshot();
+    undoMgr_.reset(restoredSnap);
+    if (!abSlots_.isSlotValid(abSlots_.activeSlot()))
+        abSlots_.captureCurrentIntoActive(restoredSnap);
+    lastSession_.onExternalStateRestored();
 }
 
 juce::AudioProcessorEditor *Am01Processor::createEditor() { return new Am01Editor(*this); }
