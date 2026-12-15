@@ -133,6 +133,8 @@ int main(int argc, char **argv)
                     k->mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), at, {}, 0.0f, 0, 0, 0, 0, k, k, now, at, now, 1,
                                                   false));
                 }
+            for (const int n : {48, 52, 55, 60})
+                proc.keyboardState.noteOn(1, n, 0.85f);
         }
     }
     auto parts = [&ed] {
@@ -185,6 +187,43 @@ int main(int argc, char **argv)
         }
         std::printf("  left drags on %d faders: %d moved their parameter\n", n, moved);
         check(n == 20 && moved == n, "every fader moves its parameter");
+        if (auto *panel = dynamic_cast<Am01Panel *>(ed->getChildComponent(0))) {
+            auto *pw = panel->findChildWithID("wheel:pitch");
+            auto *mw = panel->findChildWithID("wheel:mod");
+            auto *kb = panel->findChildWithID("keyboard:sh01");
+            check(pw != nullptr && mw != nullptr && kb != nullptr, "pitch wheel, mod wheel, and 32-key keyboard exist");
+            if (pw != nullptr && mw != nullptr && kb != nullptr) {
+                const auto t = juce::Time::getCurrentTime();
+                const auto pwMid = pw->getLocalBounds().getCentre().toFloat();
+                pw->mouseDown(juce::MouseEvent(src, pwMid, left, 0.0f, 0, 0, 0, 0, pw, pw, t, pwMid, t, 1, false));
+                pw->mouseDrag(juce::MouseEvent(src, pwMid.translated(0.0f, -50.0f), left, 0.0f, 0, 0, 0, 0, pw, pw, t, pwMid, t, 1, true));
+                const float bent = proc.pitchBendNow.load();
+                pw->mouseUp(juce::MouseEvent(src, pwMid.translated(0.0f, -50.0f), left, 0.0f, 0, 0, 0, 0, pw, pw, t, pwMid, t, 1, false));
+                check(bent > 0.25f && std::abs(proc.pitchBendNow.load()) < 0.01f,
+                      "pitch wheel bends up on drag and spring-returns to center on release");
+
+                const auto mwMid = mw->getLocalBounds().getCentre().toFloat();
+                mw->mouseDown(juce::MouseEvent(src, mwMid, left, 0.0f, 0, 0, 0, 0, mw, mw, t, mwMid, t, 1, false));
+                mw->mouseDrag(juce::MouseEvent(src, mwMid.translated(0.0f, -60.0f), left, 0.0f, 0, 0, 0, 0, mw, mw, t, mwMid, t, 1, true));
+                mw->mouseUp(juce::MouseEvent(src, mwMid.translated(0.0f, -60.0f), left, 0.0f, 0, 0, 0, 0, mw, mw, t, mwMid, t, 1, false));
+                const float modHeld = proc.modWheelNow.load();
+                mw->mouseDoubleClick(juce::MouseEvent(src, mwMid, left, 0.0f, 0, 0, 0, 0, mw, mw, t, mwMid, t, 2, false));
+                check(modHeld > 0.25f && proc.modWheelNow.load() < 0.01f,
+                      "mod wheel holds value on release and resets on double-click");
+
+                proc.setCurrentProgram(prog);
+                block({});
+                const juce::Point<float> keyPt((float)kb->getWidth() * 0.42f, (float)kb->getHeight() * 0.82f);
+                kb->mouseDown(juce::MouseEvent(src, keyPt, left, 0.0f, 0, 0, 0, 0, kb, kb, t, keyPt, t, 1, false));
+                float kbPeak = 0.0f;
+                for (int b = 0; b < 30; b++)
+                    kbPeak = juce::jmax(kbPeak, block({}));
+                kb->mouseUp(juce::MouseEvent(src, keyPt, left, 0.0f, 0, 0, 0, 0, kb, kb, t, keyPt, t, 1, false));
+                for (int b = 0; b < 10; b++)
+                    block({});
+                check(kbPeak > 0.01f, "clicking the 32-key keyboard sounds audio through processBlock");
+            }
+        }
     }
     ed.reset();
     if (sizeSaved)

@@ -992,4 +992,143 @@ void drawLogo(juce::Graphics &g, juce::Rectangle<float> r, float sc)
     g.setColour(col::dots);
     g.fillPath(dots);
 }
+
+void drawKeyboardDeck(juce::Graphics &g, juce::Rectangle<float> deck, juce::Rectangle<float> pitchSlot,
+                      juce::Rectangle<float> modSlot, juce::Rectangle<float> kbWell, float sc)
+{
+    using namespace juce;
+    // Seamless lower SH-101 chassis matching the active Grey / Red / Blue panel colour
+    drawPanelFace(g, deck, sc);
+    g.setColour(Colours::black.withAlpha(0.14f));
+    g.fillRect(deck);
+
+    // Molded horizontal SH-101 step/seam between the upper control face and lower keyboard bed
+    g.setColour(Colours::black.withAlpha(0.55f));
+    g.fillRect(deck.withHeight(3.0f));
+    g.setGradientFill(ColourGradient(Colours::black.withAlpha(0.32f), 0.0f, deck.getY() + 3.0f, Colours::transparentBlack, 0.0f, deck.getY() + 14.0f, false));
+    g.fillRect(deck.withTrimmedTop(3.0f).withHeight(11.0f));
+    g.setColour(Colours::white.withAlpha(0.14f));
+    g.fillRect(deck.withTrimmedTop(3.0f).withHeight(1.2f));
+
+    // Left-hand SH-101 performance bay framed with matching ruled cell border & header
+    const Rectangle<float> bay(76.0f, deck.getY() + 16.0f, 418.0f, deck.getHeight() - 34.0f);
+    const Colour cellRule = col::panel.withMultipliedBrightness(0.74f);
+    drawRule(g, {bay.getX(), bay.getY(), bay.getRight(), bay.getY()}, 2.2f, cellRule);
+    drawRule(g, {bay.getX(), bay.getY() + 34.0f, bay.getRight(), bay.getY() + 34.0f}, 2.2f, cellRule);
+    drawRule(g, {bay.getX(), bay.getBottom(), bay.getRight(), bay.getBottom()}, 2.2f, cellRule);
+    drawRule(g, {bay.getX(), bay.getY(), bay.getX(), bay.getBottom()}, 2.2f, cellRule);
+    drawRule(g, {bay.getRight(), bay.getY(), bay.getRight(), bay.getBottom()}, 2.2f, cellRule);
+    drawTitle(g, "BENDER / MOD", {bay.getX(), bay.getY(), bay.getWidth(), 34.0f}, 22.0f);
+
+    // Crisp SH-101 silkscreen tick ladders beside each wheel
+    auto drawTicks = [&](Rectangle<float> s, bool isPitch) {
+        const float y0 = s.getY() + 18.0f, y1 = s.getBottom() - 18.0f;
+        for (int i = 0; i <= 10; i++) {
+            const float y = y1 - (y1 - y0) * (float)i / 10.0f;
+            const bool major = i == 0 || i == 5 || i == 10;
+            const float len = major ? 15.0f : 9.0f;
+            drawRule(g, {s.getX() - 6.0f - len, y, s.getX() - 6.0f, y}, major ? 2.0f : 1.3f, col::legend);
+            drawRule(g, {s.getRight() + 6.0f, y, s.getRight() + 6.0f + len, y}, major ? 2.0f : 1.3f, col::legend);
+        }
+        if (isPitch) {
+            Path tri;
+            const float cy = s.getCentreY();
+            tri.addTriangle(s.getX() - 28.0f, cy - 5.0f, s.getX() - 28.0f, cy + 5.0f, s.getX() - 21.0f, cy);
+            g.setColour(col::legend);
+            g.fillPath(tri);
+            return;
+        }
+        drawLegend(g, "10", {s.getRight() + 24.0f, y0 - 8.0f, 24.0f, 16.0f}, 10.5f, Justification::centredLeft);
+        drawLegend(g, "5", {s.getRight() + 24.0f, (y0 + y1) * 0.5f - 8.0f, 24.0f, 16.0f}, 10.5f, Justification::centredLeft);
+        drawLegend(g, "0", {s.getRight() + 24.0f, y1 - 8.0f, 24.0f, 16.0f}, 10.5f, Justification::centredLeft);
+    };
+    drawTicks(pitchSlot, true);
+    drawTicks(modSlot, false);
+
+    // Crisp Public Sans Bold legends beneath each wheel
+    const float lblY = pitchSlot.getBottom() + 7.0f;
+    drawLegend(g, "PITCH", {pitchSlot.getCentreX() - 48.0f, lblY, 96.0f, 20.0f}, 13.5f);
+    drawLegend(g, "MOD", {modSlot.getCentreX() - 48.0f, lblY, 96.0f, 20.0f}, 13.5f);
+
+    // Deep recessed 32-key SH-101 keybed bezel
+    const auto kbFrame = kbWell.expanded(4.0f);
+    g.setColour(Colours::white.withAlpha(0.14f));
+    g.fillRoundedRectangle(kbFrame.translated(1.0f, 1.5f), 4.0f);
+    g.setColour(col::slot);
+    g.fillRoundedRectangle(kbFrame, 4.0f);
+}
+
+void drawSh01Wheel(juce::Graphics &g, juce::Rectangle<float> slot, float value, bool isPitch, bool dragging)
+{
+    using namespace juce;
+    const float v = jlimit(0.0f, 1.0f, value);
+    const auto outer = slot.expanded(3.5f);
+
+    // Recessed slot matching SH-01A slider cutouts
+    g.setColour(Colours::white.withAlpha(0.14f));
+    g.fillRoundedRectangle(outer.translated(1.0f, 1.4f), 4.5f);
+    g.setColour(Colours::black.withAlpha(0.45f));
+    g.fillRoundedRectangle(outer.translated(-0.8f, -1.0f), 4.5f);
+    g.setColour(col::slot);
+    g.fillRoundedRectangle(outer, 4.0f);
+
+    {
+        Graphics::ScopedSaveState ss(g);
+        Path clip;
+        clip.addRoundedRectangle(slot.reduced(0.8f), 3.0f);
+        g.reduceClipRegion(clip);
+
+        const auto drum = slot.reduced(4.5f, 3.0f);
+        ColourGradient vert(col::cap.darker(0.55f), drum.getX(), drum.getY(), col::cap.darker(0.65f), drum.getX(), drum.getBottom(), false);
+        vert.addColour(0.24, col::cap);
+        vert.addColour(0.48, col::capTop.brighter(0.16f));
+        vert.addColour(0.75, col::cap.darker(0.25f));
+        g.setGradientFill(vert);
+        g.fillRoundedRectangle(drum, 2.8f);
+
+        ColourGradient horiz(Colours::white.withAlpha(0.10f), drum.getX(), drum.getCentreY(),
+                             Colours::black.withAlpha(0.38f), drum.getRight(), drum.getCentreY(), false);
+        horiz.addColour(0.24, Colours::white.withAlpha(0.02f));
+        horiz.addColour(0.76, Colours::black.withAlpha(0.14f));
+        g.setGradientFill(horiz);
+        g.fillRoundedRectangle(drum, 2.8f);
+
+        // Tactile SH-101 slider-cap style ridges rotating across the drum
+        const float travelAngle = (v - 0.5f) * 1.15f;
+        for (int i = -13; i <= 13; i++) {
+            const float a = (float)i * 0.11f - travelAngle;
+            if (std::abs(a) > 1.4f)
+                continue;
+            const float ry = drum.getCentreY() + std::sin(a) * drum.getHeight() * 0.48f;
+            const float cosA = std::cos(a);
+            g.setColour(Colours::black.withAlpha(0.44f * cosA));
+            g.fillRect(drum.getX() + 1.5f, ry, drum.getWidth() - 3.0f, 1.4f);
+            g.setColour(Colours::white.withAlpha(0.08f * cosA));
+            g.fillRect(drum.getX() + 1.5f, ry + 1.4f, drum.getWidth() - 3.0f, 0.9f);
+        }
+
+        // Concave thumb groove with signature SH-101 orange (PITCH) or green (MOD) inlay stripe
+        const float stripeY = drum.getBottom() - drum.getHeight() * (0.16f + 0.68f * v);
+        const auto scoop = Rectangle<float>(drum.getWidth() - 2.0f, 18.0f).withCentre({drum.getCentreX(), stripeY});
+        ColourGradient sGrad(Colour(0xff100f0d), scoop.getX(), scoop.getY(), col::capTop.brighter(0.22f), scoop.getX(), scoop.getBottom(), false);
+        sGrad.addColour(0.46, col::cap.darker(0.35f));
+        g.setGradientFill(sGrad);
+        g.fillRoundedRectangle(scoop, 3.0f);
+
+        const Colour stripeCol = (isPitch ? col::orange : col::green).brighter(dragging ? 0.22f : 0.0f);
+        const auto bar = Rectangle<float>(drum.getWidth() - 5.0f, 5.2f).withCentre({drum.getCentreX(), stripeY});
+        g.setColour(stripeCol);
+        g.fillRoundedRectangle(bar, 1.4f);
+        g.setColour(Colours::white.withAlpha(0.28f));
+        g.fillRect(bar.getX() + 1.0f, bar.getY(), bar.getWidth() - 2.0f, 1.2f);
+        g.setColour(Colours::black.withAlpha(0.6f));
+        g.drawRoundedRectangle(scoop, 3.0f, 0.9f);
+
+        // Top & bottom recessed slot shadow
+        g.setGradientFill(ColourGradient(Colours::black.withAlpha(0.82f), 0.0f, slot.getY(), Colours::transparentBlack, 0.0f, slot.getY() + 26.0f, false));
+        g.fillRect(slot.withHeight(26.0f));
+        g.setGradientFill(ColourGradient(Colours::transparentBlack, 0.0f, slot.getBottom() - 26.0f, Colours::black.withAlpha(0.84f), 0.0f, slot.getBottom(), false));
+        g.fillRect(slot.withTop(slot.getBottom() - 26.0f));
+    }
+}
 } // namespace amui

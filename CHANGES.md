@@ -3,6 +3,9 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.6.0
+- Add Roland SH-101-inspired lower keyboard deck (2000 x 1020) with 32-key onscreen keyboard (F2-C5) and `BENDER / MOD` section featuring orange-striped spring-return PITCH wheel and green-striped latching MOD wheel synced with the upper touch ribbons, incoming MIDI, and grey/red/blue panel color modes.
+
 ## 0.5.1
 - Unify parameter locking across every parameter under a single Right/Alt-click `Lock Param` menu item.
 - Add CC Assignment and Value submenus to control right-click menus.

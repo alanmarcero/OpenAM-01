@@ -18,7 +18,7 @@ All plugins in this collection are in beta. The Windows build is the main releas
 - Six-waveform LFO (sawtooth, reverse sawtooth, triangle, square, random, noise) with live rate LED.
 - Assign modes: MONO, UNISON, POLY (4 to 24 voices in steps of 4 via MENU), and CHORD (up to 4 voice offsets).
 - Dedicated UNISON panel section with variable voice count (2 to 24 voices, default 4), live detune (0 to 50 cents), MONO/POLY unison toggle (up to 96 pooled voices with HOLD/sustain support), and constant-power stereo pan spread (0 to 100%).
-- Portamento (off, auto/legato, on), bender VCO and VCF depths, C2/mod-wheel LFO depth, dual front-panel pitch/mod ribbons, TRANSPOSE L/M/H, KEY TRANSPOSE, and master TUNE.
+- Portamento (off, auto/legato, on), bender VCO and VCF depths, C2/mod-wheel LFO depth, dual front-panel pitch/mod ribbons, SH-101-inspired 32-key onscreen keyboard (F2-C5) with spring-return PITCH and latching MOD wheels, TRANSPOSE L/M/H, KEY TRANSPOSE, and master TUNE.
 - Arpeggiator (up, up/down, down, 1 or 2 octaves, scale) and 100-step sequencer (LOAD from keys, REST, LEGATO, PLAY), both synced to DAW host tempo or internal TEMPO.
 - Grey, red, and blue panel color options in MENU (matching the three SH-01A editions).
 - Right-click or Alt-click any control for Lock Param, CC Assignment (saved per DAW project without touching host automation), and Value submenus.
