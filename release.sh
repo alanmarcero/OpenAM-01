@@ -2,15 +2,15 @@
 #
 # release.sh — publish built plugin archives and preview screenshot to the PUBLIC releases repo.
 #
-# Daily development and CI builds live in this private source repo (alanmarcero/OpenAM01).
+# Daily development and CI builds live in this private source repo (alanmarcero/OpenAM-01).
 # Only built packages, checksums, release notes, and preview screenshots are published to the
-# public releases repo (alanmarcero/OpenAM01-releases).
+# public releases repo (alanmarcero/OpenAM-01-releases).
 #
 # Usage: ./release.sh [vX.Y.Z]
 
 set -euo pipefail
 
-REPO="OpenAM01"
+REPO="OpenAM-01"
 SOURCE_REPO="alanmarcero/${REPO}"
 RELEASE_REPO="alanmarcero/${REPO}-releases"
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
