@@ -46,10 +46,23 @@ inline float ota(float x)
 }
 inline float hzOf(float midi) { return 440.0f * std::exp2((midi - 69.0f) * (1.0f / 12.0f)); }
 inline float flushDn(float x) { return std::fabs(x) < 1e-15f ? 0.0f : x; }
-inline float tanW(float w)                          /* tan(w) for the prewarp, w < ~1.2 */
+inline float tanW(float w)                          /* tan(w) Pade [5/4]: < 5e-5 err up to w = 1.35 */
 {
-    float w2 = w * w;
-    return w * (1.0f + w2 * (0.33333f + w2 * (0.13333f + w2 * 0.05397f)));
+    float w2 = w * w, w4 = w2 * w2;
+    return w * (945.0f - 105.0f * w2 + w4) / (945.0f - 420.0f * w2 + 15.0f * w4);
+}
+/* soft-knee clipper: linear inside [-thresh, +thresh], smooth tanh saturation toward +-(thresh + span) */
+inline float softKnee(float x, float thresh, float span)
+{
+    float ax = std::fabs(x);
+    if (ax <= thresh)
+        return x;
+    float t = (ax - thresh) / span;
+    if (t > 3.0f)
+        return x > 0.0f ? (thresh + span) : -(thresh + span);
+    float t2 = t * t;
+    float s = thresh + span * (t * (27.0f + t2) / (27.0f + 9.0f * t2));
+    return x > 0.0f ? s : -s;
 }
 inline uint32_t rndU(uint32_t &s)
 {

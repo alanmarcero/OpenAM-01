@@ -85,7 +85,7 @@ void Am01Processor::command(Cmd c, int v)
 }
 
 /* ------------------------------------------------------------------------------- programs --- */
-void Am01Processor::applyProgram(const Program &p, bool toHost)
+void Am01Processor::applyProgram(const Program &p, bool toHost, bool toEngine)
 {
     Program kept = p;
     for (int i = 0; i < NPATCH; i++) {
@@ -94,10 +94,15 @@ void Am01Processor::applyProgram(const Program &p, bool toHost)
     }
     {
         juce::SpinLock::ScopedLockType lock(progLock);
-        pending = kept;
+        if (toEngine)
+            pending = kept;
         live = kept;
     }
-    pendingSet.store(true);
+    if (toEngine) {
+        pcProgram.store(-1);
+        pcDone.store(pcSeq.load());
+        pendingSet.store(true);
+    }
     if (toHost) {
         for (int i = 0; i < NPATCH; i++) {
             if (!midiCc.isLocked(params[i]->paramID))
@@ -232,6 +237,8 @@ void Am01Processor::prepareToPlay(double sampleRate, int)
 {
     uiMidi.reset(sampleRate);
     engine.prepare(sampleRate);
+    pcProgram.store(-1);
+    pcDone.store(pcSeq.load());
     Program cur = currentProgram();                  /* (it takes the lock itself: not inside it) */
     {
         juce::SpinLock::ScopedLockType lock(progLock);
@@ -239,6 +246,24 @@ void Am01Processor::prepareToPlay(double sampleRate, int)
     }
     pendingSet.store(true);
     for (int i = NPATCH; i < NPARAM; i++)            /* (the performance controls: sent again below) */
+        sent[i] = -1;
+    lastGain = -1.0f;
+}
+
+void Am01Processor::reset()
+{
+    engine.panic();
+    if (pcSeq.load() != pcDone.load()) {
+        pcProgram.store(-1);
+        pcDone.store(pcSeq.load());
+        Program cur = currentProgram();
+        {
+            juce::SpinLock::ScopedLockType lock(progLock);
+            pending = cur;
+        }
+        pendingSet.store(true);
+    }
+    for (int i = 0; i < NPARAM; i++)
         sent[i] = -1;
     lastGain = -1.0f;
 }
@@ -285,16 +310,23 @@ void Am01Processor::programChange(int pc)
     for (int i = 0; i < NPATCH; i++) {
         if (midiCc.isLocked(params[i]->paramID))
             p.p[i] = (int16_t)value(i);
+        else
+            midiCc.clearOverride(params[i]->paramID);
     }
     engine.setPatch(p);                          /* the sound from this sample on */
-    for (int i = 0; i < NPATCH; i++)
+    for (int i = 0; i < NPATCH; i++) {
         sent[i] = p.p[i];
+        pcStale[i] = midiCc.isLocked(params[i]->paramID) ? (int16_t)-32768 : (int16_t)value(i);
+    }
     if (midiCc.isLocked(params[P_VCF_HPF]->paramID)) {
         const int hpf = value(P_VCF_HPF);
         engine.setParam(P_VCF_HPF, hpf);
         sent[P_VCF_HPF] = (int16_t)hpf;
+        pcStaleHpf = -32768;
     } else {
+        midiCc.clearOverride(params[P_VCF_HPF]->paramID);
         sent[P_VCF_HPF] = 0;
+        pcStaleHpf = (int16_t)value(P_VCF_HPF);
     }
     pcProgram.store(index);
     pcSeq.fetch_add(1);
@@ -304,16 +336,29 @@ void Am01Processor::timerCallback()
 {
     const uint32_t seq = pcSeq.load();
     const int index = pcProgram.exchange(-1);
-    if (index >= 0 && index < programCount())
-        setCurrentProgram(index);
+    if (index >= 0 && index < programCount()) {
+        program = index;
+        applyProgram(storedProgram(), true, false); /* engine already applied PC sample-accurately on audio thread */
+        updateHostDisplay(ChangeDetails().withProgramChanged(true));
+    }
     pcDone.store(seq);
 }
 
 void Am01Processor::sendParams()
 {
     const bool pcWaiting = pcSeq.load() != pcDone.load();   /* (a program change the host has not caught up with) */
-    for (int i = pcWaiting ? NPATCH : 0; i < NPARAM; i++) {
+    for (int i = 0; i < NPARAM; i++) {
         int v = value(i);
+        if (pcWaiting) {
+            if (i < NPATCH && v == pcStale[i])
+                continue;
+            if (i == P_VCF_HPF && v == pcStaleHpf)
+                continue;
+            if (i < NPATCH)
+                pcStale[i] = -32768;
+            else if (i == P_VCF_HPF)
+                pcStaleHpf = -32768;
+        }
         if (v != sent[i]) {
             engine.setParam(i, v);
             sent[i] = (int16_t)v;
@@ -363,7 +408,14 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
             case C_LOAD: engine.seqLoad(c.v != 0); break;
             case C_REST: engine.seqRest(); break;
             case C_LEGATO: engine.seqLegato(); break;
-            case C_KEY_TRANSPOSE: engine.armKeyTranspose(c.v != 0); break;
+            case C_KEY_TRANSPOSE:
+                if (c.v < 0) {
+                    engine.setKeyTranspose(0);
+                    engine.armKeyTranspose(false);
+                } else {
+                    engine.armKeyTranspose(c.v != 0);
+                }
+                break;
             case C_PANIC: engine.panic(); break;
             default: break;
             }
@@ -420,7 +472,7 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
             seqLive = engine.seq();
     }
 
-    float vol = apvts.getRawParameterValue("volume")->load();
+    float vol = midiCc.valueFor("volume");
     float gain = vol * vol * 2.0f;
     if (lastGain < 0.0f)
         lastGain = gain;

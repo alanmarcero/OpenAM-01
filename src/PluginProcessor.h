@@ -25,6 +25,7 @@ public:
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
+    void reset() override;
     bool isBusesLayoutSupported(const BusesLayout &layouts) const override;
     void processBlock(juce::AudioBuffer<float> &, juce::MidiBuffer &) override;
 
@@ -96,6 +97,8 @@ private:
      * the message thread; until then the patch's parameters are left to the engine */
     std::atomic<int> pcProgram{-1};
     std::atomic<uint32_t> pcSeq{0}, pcDone{0};
+    int16_t pcStale[am::NPATCH] = {};
+    int16_t pcStaleHpf = -32768;
     int bankMsb = 0, bankLsb = 0;
 
     struct Command {
@@ -108,7 +111,7 @@ private:
     void programChange(int pc);                      /* (the audio thread) */
     void timerCallback() override;                   /* (the message thread: a program change's host side) */
     void handleMidi(const juce::MidiMessage &m);
-    void applyProgram(const am::Program &p, bool toHost);
+    void applyProgram(const am::Program &p, bool toHost, bool toEngine = true);
     const am::Program &storedProgram() const;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 

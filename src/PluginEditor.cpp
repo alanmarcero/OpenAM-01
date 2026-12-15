@@ -141,7 +141,7 @@ public:
         }
         startY = e.position.y;
         acc = 0.0f;
-        if (q) {
+        if (q && kind != KnobKind::plain) {
             startV = q->convertTo0to1(panel.proc.midiCc.valueFor(q->paramID));
             q->beginChangeGesture();
             q->setValueNotifyingHost(startV);
@@ -170,7 +170,7 @@ public:
     }
     void mouseUp(const juce::MouseEvent &) override
     {
-        if (q && !right)
+        if (q && !right && kind != KnobKind::plain)
             q->endChangeGesture();
         right = false;
     }
@@ -257,7 +257,8 @@ public:
     }
     void mouseDown(const juce::MouseEvent &e) override
     {
-        if (isMenuTrigger(e)) {
+        right = isMenuTrigger(e);
+        if (right) {
             panel.proc.midiCc.showMenu(q->paramID, *this);
             return;
         }
@@ -266,13 +267,14 @@ public:
     }
     void mouseDrag(const juce::MouseEvent &e) override
     {
-        if (!isMenuTrigger(e))
+        if (!right && !isMenuTrigger(e))
             place(e.position, false);
     }
-    void mouseUp(const juce::MouseEvent &e) override
+    void mouseUp(const juce::MouseEvent &) override
     {
-        if (!isMenuTrigger(e))
+        if (!right)
             q->endChangeGesture();
+        right = false;
     }
 
 private:
@@ -293,7 +295,7 @@ private:
     int p;
     juce::RangedAudioParameter *q;
     int n, shown = -1;
-    bool across;
+    bool across, right = false;
     std::vector<int> values;
     juce::Rectangle<float> housing;
     std::vector<std::pair<float, int>> legends;
@@ -696,12 +698,7 @@ void Panel::setupMenu(juce::Rectangle<int> screen)
             self->setPanelColour(r - COLOUR);
             panelcolour::save("OpenAM-01", r - COLOUR);
         } else if (r == KT_CLEAR) {
-            self->proc.command(Am01Processor::C_KEY_TRANSPOSE, 1);   /* (armed, then middle C: off) */
-            juce::MidiMessage on = juce::MidiMessage::noteOn(1, 60, (juce::uint8)100), off = juce::MidiMessage::noteOff(1, 60);
-            on.setTimeStamp(juce::Time::getMillisecondCounterHiRes() * 0.001);
-            off.setTimeStamp(on.getTimeStamp() + 0.001);
-            self->proc.uiMidi.addMessageToQueue(on);
-            self->proc.uiMidi.addMessageToQueue(off);
+            self->proc.command(Am01Processor::C_KEY_TRANSPOSE, -1);
         } else {
             int p = r / 100 - 1, v = r % 100 - 1 + PARAMS[p].lo;
             self->proc.setValue(p, v);
