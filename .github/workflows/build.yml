@@ -95,6 +95,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist | Out-Null
           Copy-Item -Recurse "$env:ARTEFACTS/VST3/OpenAM-01.vst3" dist/
+          if (Test-Path "$env:ARTEFACTS/CLAP/OpenAM-01.clap") { Copy-Item -Recurse "$env:ARTEFACTS/CLAP/OpenAM-01.clap" dist/ }
           python scripts/package_notices.py dist
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path dist/* -DestinationPath OpenAM-01-VST3-Windows.zip

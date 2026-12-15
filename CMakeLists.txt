@@ -19,6 +19,7 @@ string(STRIP "${PLUGIN_VERSION}" PLUGIN_VERSION)
 project(OpenAM01 VERSION ${PLUGIN_VERSION} LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+include(${CMAKE_CURRENT_LIST_DIR}/cmake/OpenAMSuite.cmake)
 
 set(OPENAM01_JUCE_DIR "" CACHE PATH "a JUCE checkout (empty: from GitHub)")
 if(OPENAM01_JUCE_DIR)
@@ -50,7 +51,7 @@ juce_add_plugin(OpenAm01
     FORMATS ${OPENAM01_FORMATS}
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
-    NEEDS_MIDI_OUTPUT FALSE
+    NEEDS_MIDI_OUTPUT TRUE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
@@ -90,6 +91,11 @@ target_link_libraries(OpenAm01 PRIVATE
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)
 
+openam_configure_audio_drivers(OpenAm01)
+openam_attach_low_latency_standalone(OpenAm01 "${CMAKE_CURRENT_SOURCE_DIR}/src/suite/LowLatencyStandaloneApp.cpp")
+openam_add_clap_target(OpenAm01 "com.alanmarcero.openam01" instrument synthesizer mono poly)
+openam_sign_macos_bundles(OpenAm01)
+
 # a picture of the editor, without a window, and the plugin driven as a host would (tools/snapshot.cpp):
 #   -DOPENAM01_SNAPSHOT=ON
 option(OPENAM01_SNAPSHOT "build OpenAm01Shot, the editor's picture" OFF)
@@ -100,4 +106,13 @@ if(OPENAM01_SNAPSHOT)
     target_compile_definitions(OpenAm01Shot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1
         JucePlugin_Build_Standalone=0 JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(OpenAm01Shot PRIVATE OpenAm01Data juce::juce_audio_utils juce::juce_recommended_config_flags)
+endif()
+
+enable_testing()
+add_executable(openam01_engine_tests tests/engine_tests.cpp dsp/Engine.cpp dsp/Params.cpp dsp/Presets.cpp dsp/Prm.cpp)
+target_include_directories(openam01_engine_tests PRIVATE dsp)
+target_compile_definitions(openam01_engine_tests PRIVATE _USE_MATH_DEFINES AM_PATCH_DIR="${CMAKE_CURRENT_SOURCE_DIR}/patches")
+add_test(NAME openam01_engine_tests COMMAND openam01_engine_tests)
+if(OPENAM01_SNAPSHOT)
+    add_test(NAME openam01_host_shot COMMAND OpenAm01Shot "${CMAKE_CURRENT_BINARY_DIR}/ctest_shot.png" 0.75 0)
 endif()
