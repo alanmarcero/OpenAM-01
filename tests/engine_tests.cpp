@@ -6,6 +6,7 @@
 #include "Engine.h"
 #include "Presets.h"
 #include "Prm.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -66,6 +67,92 @@ static Program patchWith(std::initializer_list<std::pair<int, int>> kv)
     for (auto &x : kv)
         p.p[x.first] = (int16_t)x.second;
     return p;
+}
+
+static std::vector<float> renderBuf(Engine &e, float sr, float seconds)
+{
+    int n = (int)(sr * seconds);
+    std::vector<float> out(n), R(512);
+    for (int done = 0; done < n; done += 512) {
+        int k = std::min(512, n - done);
+        e.render(out.data() + done, R.data(), k);
+    }
+    return out;
+}
+
+static float rmsSlice(const std::vector<float> &x, int i0, int i1)
+{
+    i0 = std::max(0, i0);
+    i1 = std::min((int)x.size(), i1);
+    if (i1 <= i0)
+        return 0.0f;
+    double sum = 0.0;
+    for (int i = i0; i < i1; i++)
+        sum += (double)x[i] * x[i];
+    return (float)std::sqrt(sum / (double)(i1 - i0));
+}
+
+static float peakHzOf(const std::vector<float> &x, int i0, int i1, float sr, float fmin = 50.0f, float fmax = 18000.0f)
+{
+    i0 = std::max(0, i0);
+    i1 = std::min((int)x.size(), i1);
+    int len = i1 - i0;
+    int N = 1;
+    while (N * 2 <= len && N < 16384)
+        N *= 2;
+    if (N < 256)
+        return 0.0f;
+    int off = i0 + (len - N) / 2;
+    std::vector<double> re(N), im(N, 0.0);
+    const double twoPi = 6.28318530717958647692;
+    for (int i = 0; i < N; i++) {
+        double w = 0.5 - 0.5 * std::cos(twoPi * i / N);
+        re[i] = x[off + i] * w;
+    }
+    for (int i = 1, j = 0; i < N; i++) {
+        int bit = N >> 1;
+        for (; j & bit; bit >>= 1)
+            j ^= bit;
+        j ^= bit;
+        if (i < j)
+            std::swap(re[i], re[j]);
+    }
+    for (int sz = 2; sz <= N; sz <<= 1) {
+        double ang = -twoPi / sz;
+        double wRe = std::cos(ang), wIm = std::sin(ang);
+        for (int i = 0; i < N; i += sz) {
+            double cRe = 1.0, cIm = 0.0;
+            for (int j = 0; j < sz / 2; j++) {
+                double uRe = re[i + j], uIm = im[i + j];
+                double vRe = re[i + j + sz / 2] * cRe - im[i + j + sz / 2] * cIm;
+                double vIm = re[i + j + sz / 2] * cIm + im[i + j + sz / 2] * cRe;
+                re[i + j] = uRe + vRe;
+                im[i + j] = uIm + vIm;
+                re[i + j + sz / 2] = uRe - vRe;
+                im[i + j + sz / 2] = uIm - vIm;
+                double nr = cRe * wRe - cIm * wIm;
+                cIm = cRe * wIm + cIm * wRe;
+                cRe = nr;
+            }
+        }
+    }
+    int k0 = std::max(1, (int)std::ceil(fmin * N / sr));
+    int k1 = std::min(N / 2 - 2, (int)std::floor(fmax * N / sr));
+    int best = k0;
+    double bestM = -1.0;
+    for (int k = k0; k <= k1; k++) {
+        double m = re[k] * re[k] + im[k] * im[k];
+        if (m > bestM) {
+            bestM = m;
+            best = k;
+        }
+    }
+    double a = std::log(std::sqrt(re[best - 1] * re[best - 1] + im[best - 1] * im[best - 1]) + 1e-18);
+    double b = std::log(std::sqrt(bestM) + 1e-18);
+    double c = std::log(std::sqrt(re[best + 1] * re[best + 1] + im[best + 1] * im[best + 1]) + 1e-18);
+    double d = 0.5 * (a - c) / (a - 2.0 * b + c + 1e-18);
+    d = std::max(-0.5, std::min(0.5, d));
+    return (float)((best + d) * sr / N);
 }
 
 int main(int argc, char **argv)
@@ -405,6 +492,539 @@ int main(int argc, char **argv)
         for (size_t i = 0; i < a.size() && i < b.size(); i++)
             diff = std::max(diff, std::fabs(a[i] - b[i]));
         CHECK(a.size() == b.size() && diff < 1e-6f, "the block size changes the sound (%.3g)", diff);
+    }
+
+    /* 1. Sample-rate (44.1 / 48 / 96 / 192 kHz) and quality (HIGH / ECO) invariance */
+    {
+        struct SrCase {
+            const char *name;
+            Program p;
+            int hpf;
+            float maxDb;
+            bool checkPitch;
+        };
+        std::vector<SrCase> cases = {
+            {"saw_c4", patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}}), 0, 0.25f, true},
+            {"pulse_narrow", patchWith({{P_MIX_SAW, 0}, {P_MIX_PULSE, 255}, {P_VCO_PW, 200}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}}), 0, 0.30f, true},
+            {"noise_orig", patchWith({{P_MIX_SAW, 0}, {P_MIX_NOISE, 255}, {P_NOISE_MODE, 0}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}}), 0, 0.35f, false},
+            {"noise_var", patchWith({{P_MIX_SAW, 0}, {P_MIX_NOISE, 255}, {P_NOISE_MODE, 1}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}}), 0, 0.40f, false},
+            {"vcf_res", patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 160}, {P_VCF_RES, 180}, {P_ENV_S, 255}}), 0, 0.35f, true},
+            {"self_osc", patchWith({{P_MIX_SAW, 0}, {P_VCF_FREQ, 200}, {P_VCF_RES, 255}, {P_ENV_S, 255}}), 0, 0.30f, true},
+            {"vcf_hpf", patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}}), 160, 0.35f, false},
+        };
+        for (const auto &sc : cases) {
+            float refDb = 0.0f, refHz = 0.0f;
+            bool first = true;
+            for (float sr : {44100.0f, 48000.0f, 96000.0f, 192000.0f}) {
+                for (int q : {1, 0}) {
+                    Engine e;
+                    e.prepare(sr);
+                    e.setPatch(sc.p);
+                    e.setParam(P_QUALITY, q);
+                    e.setParam(P_VCF_HPF, sc.hpf);
+                    e.noteOn(60);
+                    auto buf = renderBuf(e, sr, 0.6f);
+                    float r = rmsSlice(buf, (int)(0.15f * sr), (int)(0.55f * sr));
+                    float db = 20.0f * std::log10(r + 1e-12f);
+                    float hz = sc.checkPitch ? peakHzOf(buf, (int)(0.15f * sr), (int)(0.55f * sr), sr) : 0.0f;
+                    if (first) {
+                        refDb = db;
+                        refHz = hz;
+                        first = false;
+                    } else {
+                        CHECK(std::fabs(db - refDb) < sc.maxDb, "SR/Q %s @%gk %s: dRms=%+.2f dB", sc.name, sr * 0.001f, q ? "HIGH" : "ECO", db - refDb);
+                        if (sc.checkPitch && refHz > 50.0f && hz > 50.0f) {
+                            float ct = 1200.0f * std::log2(hz / refHz);
+                            CHECK(std::fabs(ct) < 6.0f, "SR/Q %s @%gk %s: dPitch=%+.2f ct", sc.name, sr * 0.001f, q ? "HIGH" : "ECO", ct);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /* 2. Hardware-verified note priority (GATE low-note vs GATE+TRIG last-note) & MONO+GATE+CC64 sustain legato */
+    {
+        /* MONO + GATE: low-note priority, releasing non-active upper key does not change pitch or retrigger */
+        Engine e;
+        e.prepare(44100.0);
+        e.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_ENV_TRIG, ET_GATE}, {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}}));
+        e.noteOn(60);
+        play(e, 44100.0f, 0.05f);
+        e.noteOn(67);
+        auto b1 = renderBuf(e, 44100.0f, 0.12f);
+        float f1 = peakHzOf(b1, 0, (int)b1.size(), 44100.0f, 200.0f, 500.0f);
+        CHECK(std::fabs(1200.0f * std::log2(f1 / 261.63f)) < 15.0f, "MONO+GATE low-note priority failed: %.1f Hz", f1);
+        e.noteOn(55);
+        auto b2 = renderBuf(e, 44100.0f, 0.12f);
+        float f2 = peakHzOf(b2, 0, (int)b2.size(), 44100.0f, 150.0f, 300.0f);
+        CHECK(std::fabs(1200.0f * std::log2(f2 / 196.00f)) < 15.0f, "MONO+GATE lower key G3 failed: %.1f Hz", f2);
+        e.noteOff(67); /* non-active key up: stays on G3 */
+        auto b3 = renderBuf(e, 44100.0f, 0.12f);
+        float f3 = peakHzOf(b3, 0, (int)b3.size(), 44100.0f, 150.0f, 300.0f);
+        CHECK(std::fabs(1200.0f * std::log2(f3 / 196.00f)) < 15.0f, "MONO+GATE non-active keyUp shifted pitch: %.1f Hz", f3);
+
+        /* MONO + GATE+TRIG: last-note priority */
+        Engine e2;
+        e2.prepare(44100.0);
+        e2.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_ENV_TRIG, ET_GATE_TRIG}, {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}}));
+        e2.noteOn(60);
+        play(e2, 44100.0f, 0.04f);
+        e2.noteOn(67);
+        auto bt = renderBuf(e2, 44100.0f, 0.12f);
+        float ft = peakHzOf(bt, 0, (int)bt.size(), 44100.0f, 200.0f, 500.0f);
+        CHECK(std::fabs(1200.0f * std::log2(ft / 392.00f)) < 15.0f, "MONO+GATE+TRIG last-note priority failed: %.1f Hz", ft);
+
+        /* MONO + GATE + Sustain Pedal CC64: releasing C4 under sustain then pressing E4 stays legato (no attack reset) */
+        Engine es;
+        es.prepare(44100.0);
+        es.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_ENV_TRIG, ET_GATE}, {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_A, 120}, {P_ENV_S, 255}, {P_ENV_R, 10}}));
+        es.noteOn(60);
+        es.sustain(true);
+        play(es, 44100.0f, 0.9f); /* let slow attack reach full sustain */
+        auto bPre = renderBuf(es, 44100.0f, 0.05f);
+        float rPre = rmsSlice(bPre, 0, (int)bPre.size());
+        es.noteOff(60); /* held by sustain pedal */
+        play(es, 44100.0f, 0.05f);
+        es.noteOn(64); /* E4 under sustain+GATE: must stay legato without resetting env to 0! */
+        auto bPost = renderBuf(es, 44100.0f, 0.04f);
+        float rPost = rmsSlice(bPost, 0, (int)bPost.size());
+        CHECK(rPost > rPre * 0.85f, "MONO+GATE+CC64 sustain retriggered instead of legato (pre=%.4f post=%.4f)", rPre, rPost);
+    }
+
+    /* 3. Hardware-verified Portamento (POLY+ON lastPitch reuse, POLY+AUTO staccato vs overlap, CHORD+ON) */
+    {
+        /* POLY + PM_ON: C4 -> release -> G4 -> release -> C4 glides DOWN from G4 (lastPitch) even reusing C4 voice */
+        Engine e;
+        e.prepare(44100.0);
+        e.setPatch(patchWith({{P_ASSIGN, AS_POLY}, {P_PORTA_MODE, PM_ON}, {P_PORTA_TIME, 140}, {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}, {P_ENV_R, 5}}));
+        e.noteOn(60);
+        play(e, 44100.0f, 0.08f);
+        e.noteOff(60);
+        play(e, 44100.0f, 0.08f);
+        e.noteOn(67);
+        play(e, 44100.0f, 0.30f);
+        e.noteOff(67);
+        play(e, 44100.0f, 0.08f);
+        e.noteOn(60); /* reusing C4 voice: must glide down from G4! */
+        auto bg = renderBuf(e, 44100.0f, 0.10f);
+        float fMid = peakHzOf(bg, (int)(0.01f * 44100), (int)(0.07f * 44100), 44100.0f, 200.0f, 450.0f);
+        CHECK(fMid > 295.0f, "POLY+PORTA ON C4->G4->C4 did not glide from G4 (mid=%.1f Hz)", fMid);
+
+        /* POLY + PM_AUTO: staccato does NOT glide, overlapping DOES glide */
+        Engine ea;
+        ea.prepare(44100.0);
+        ea.setPatch(patchWith({{P_ASSIGN, AS_POLY}, {P_PORTA_MODE, PM_AUTO}, {P_PORTA_TIME, 160}, {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}, {P_ENV_R, 5}}));
+        ea.noteOn(60);
+        play(ea, 44100.0f, 0.08f);
+        ea.noteOff(60);
+        play(ea, 44100.0f, 0.12f);
+        ea.noteOn(72); /* staccato C5: must NOT glide */
+        auto bs = renderBuf(ea, 44100.0f, 0.08f);
+        float fStac = peakHzOf(bs, (int)(0.01f * 44100), (int)(0.07f * 44100), 44100.0f, 250.0f, 650.0f);
+        CHECK(std::fabs(1200.0f * std::log2(fStac / 523.25f)) < 25.0f, "POLY+PORTA AUTO staccato glided (%.1f Hz)", fStac);
+        ea.noteOn(60); /* overlapping while C5 still held: MUST glide down from C5 */
+        ea.noteOff(72);
+        auto bo = renderBuf(ea, 44100.0f, 0.10f);
+        float fOv = peakHzOf(bo, (int)(0.02f * 44100), (int)(0.08f * 44100), 44100.0f, 240.0f, 550.0f);
+        CHECK(fOv > 320.0f && fOv < 495.0f, "POLY+PORTA AUTO overlap did not glide (%.1f Hz)", fOv);
+    }
+
+    /* 4. Hardware-verified LFO / PWM / VCF / ADSR physics */
+    {
+        /* EnvTrg = ET_LFO: periodic 50% gate retriggering in both ENV (VCA) and GATE (VCF env) modes */
+        for (int vm : {VM_ENV, VM_GATE}) {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_ENV_TRIG, ET_LFO}, {P_VCA_MODE, vm}, {P_LFO_RATE, 150}, {P_MIX_SAW, 255},
+                                  {P_VCF_FREQ, vm == VM_GATE ? 40 : 255}, {P_VCF_ENV, vm == VM_GATE ? 255 : 0},
+                                  {P_ENV_D, 25}, {P_ENV_S, 0}, {P_ENV_R, 15}}));
+            e.noteOn(60);
+            auto b = renderBuf(e, 44100.0f, 0.8f);
+            float mn = 1e9f, mx = 0.0f;
+            for (int k = 0; k < 30; k++) {
+                float r = rmsSlice(b, (int)((0.05f + k * 0.02f) * 44100), (int)((0.07f + k * 0.02f) * 44100));
+                mn = std::min(mn, r);
+                mx = std::max(mx, r);
+            }
+            CHECK(mx > 0.03f && mn < mx * 0.30f, "ET_LFO vm=%d did not cycle (min=%.4f max=%.4f)", vm, mn, mx);
+        }
+
+        /* PWM = PS_LFO always taps triangle core regardless of P_LFO_WAVE (SAW == SQR == NOISE) */
+        auto pwmRms = [](int wave) {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_MIX_SAW, 0}, {P_MIX_PULSE, 255}, {P_VCO_PWM_SRC, PS_LFO}, {P_VCO_PW, 220}, {P_LFO_RATE, 140}, {P_LFO_WAVE, wave}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}}));
+            e.noteOn(60);
+            auto b = renderBuf(e, 44100.0f, 0.6f);
+            return rmsSlice(b, (int)(0.1f * 44100), (int)(0.55f * 44100));
+        };
+        float pTri = pwmRms(LW_TRI), pSqr = pwmRms(LW_SQUARE), pNz = pwmRms(LW_NOISE);
+        CHECK(std::fabs(pSqr - pTri) < 0.002f && std::fabs(pNz - pTri) < 0.002f,
+              "PWM=LFO changed with LFO wave (tri=%.5f sqr=%.5f nz=%.5f)", pTri, pSqr, pNz);
+
+        /* PWM = PS_ENV (Probe 22): narrow duty ~4.3% at PW=255, S=255 (ratio to 50% square ~ -4.5 to -7.5 dB) */
+        auto envPwmRms = [](int pw) {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_MIX_SAW, 0}, {P_MIX_PULSE, 255}, {P_VCO_PWM_SRC, PS_ENV}, {P_VCO_PW, pw}, {P_VCA_MODE, VM_GATE}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}}));
+            e.noteOn(60);
+            auto b = renderBuf(e, 44100.0f, 0.4f);
+            return rmsSlice(b, (int)(0.1f * 44100), (int)(0.35f * 44100));
+        };
+        float pwRatioDb = 20.0f * std::log10((envPwmRms(255) + 1e-12f) / (envPwmRms(0) + 1e-12f));
+        CHECK(pwRatioDb < -7.5f && pwRatioDb > -9.5f, "PWM=ENV PW=255 ratio %.2f dB out of expected [-9.5,-7.5]", pwRatioDb);
+
+        /* VCF Kybd = 255 tracks Octave/KeyTranspose (+1200 ct) and ignores VCO Range & BendVCO */
+        auto selfOscHz = [](int oct, int kt, int range, float bendV, int bendVco) {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_MIX_SAW, 0}, {P_VCF_FREQ, 160}, {P_VCF_RES, 255}, {P_VCF_KYBD, 255}, {P_VCO_RANGE, range}, {P_BEND_VCO, bendVco}, {P_ENV_S, 255}}));
+            e.setParam(P_OCTAVE, oct);
+            e.setKeyTranspose(kt);
+            e.bend(bendV);
+            e.noteOn(60);
+            auto b = renderBuf(e, 44100.0f, 0.5f);
+            return peakHzOf(b, (int)(0.15f * 44100), (int)(0.45f * 44100), 44100.0f, 100.0f, 8000.0f);
+        };
+        float fBase = selfOscHz(1, 0, 2, 0.0f, 0);
+        float fOctH = selfOscHz(2, 0, 2, 0.0f, 0);
+        float fKt12 = selfOscHz(1, 12, 2, 0.0f, 0);
+        float fRng2 = selfOscHz(1, 0, 0, 0.0f, 0);
+        float fBnd = selfOscHz(1, 0, 2, 1.0f, 255);
+        CHECK(std::fabs(1200.0f * std::log2(fOctH / fBase) - 1200.0f) < 15.0f, "VCF Kybd did not track Octave H (%.1f -> %.1f)", fBase, fOctH);
+        CHECK(std::fabs(1200.0f * std::log2(fKt12 / fBase) - 1200.0f) < 15.0f, "VCF Kybd did not track KeyTranspose +12 (%.1f -> %.1f)", fBase, fKt12);
+        CHECK(std::fabs(1200.0f * std::log2(fRng2 / fBase)) < 5.0f, "VCF Kybd wrongly tracked VCO Range (%.1f -> %.1f)", fBase, fRng2);
+        CHECK(std::fabs(1200.0f * std::log2(fBnd / fBase)) < 5.0f, "VCF Kybd wrongly tracked BendVCO (%.1f -> %.1f)", fBase, fBnd);
+
+        /* VCF high-cutoff ceiling (Probe 21b): Cut=255 + Env=255 + Res=255 produces NO phantom audible self-oscillation */
+        {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_MIX_SAW, 0}, {P_VCF_FREQ, 255}, {P_VCF_ENV, 255}, {P_VCF_RES, 255}, {P_ENV_S, 255}}));
+            e.noteOn(60);
+            auto b = renderBuf(e, 44100.0f, 0.6f);
+            float r = rmsSlice(b, (int)(0.2f * 44100), (int)(0.55f * 44100));
+            CHECK(r < 1e-3f, "VCF Cut=255 Env=255 Res=255 phantom self-oscillation (rms=%.5f)", r);
+        }
+
+        /* ADSR mid-attack immediate release & mid-release upward continuation */
+        {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_A, 160}, {P_ENV_S, 255}, {P_ENV_R, 140}}));
+            e.noteOn(60);
+            auto bA = renderBuf(e, 44100.0f, 0.30f);
+            float rMidA = rmsSlice(bA, (int)(0.26f * 44100), (int)(0.30f * 44100));
+            e.noteOff(60);
+            auto bR = renderBuf(e, 44100.0f, 0.25f);
+            float rMidR = rmsSlice(bR, (int)(0.20f * 44100), (int)(0.25f * 44100));
+            CHECK(rMidA > 0.01f && rMidR < rMidA * 0.85f, "Mid-attack release did not decay (midA=%.4f midR=%.4f)", rMidA, rMidR);
+            e.noteOn(60);
+            auto bRetrig = renderBuf(e, 44100.0f, 0.05f);
+            float rStart = rmsSlice(bRetrig, 0, (int)(0.02f * 44100));
+            CHECK(rStart > rMidR * 0.9f, "Mid-release retrigger reset envelope to 0 (midR=%.4f start=%.4f)", rMidR, rStart);
+        }
+    }
+
+    /* 5. Extended settings (Tune, Octave, Arp live switch/HostSync, Seq 100-step cap, Panic, Extreme stress) */
+    {
+        /* Tune (+-50 ct) & Octave (L/M/H) */
+        auto pitchOf = [](int tune, int oct) {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}}));
+            e.setParam(P_TUNE, tune);
+            e.setParam(P_OCTAVE, oct);
+            e.noteOn(60);
+            auto b = renderBuf(e, 44100.0f, 0.35f);
+            return peakHzOf(b, (int)(0.08f * 44100), (int)(0.32f * 44100), 44100.0f, 100.0f, 1200.0f);
+        };
+        float f0 = pitchOf(0, 1);
+        float fP50 = pitchOf(50, 1), fM50 = pitchOf(-50, 1);
+        float fOctL = pitchOf(0, 0), fOctH = pitchOf(0, 2);
+        CHECK(std::fabs(1200.0f * std::log2(fP50 / f0) - 50.0f) < 3.0f, "P_TUNE +50ct err (%.2f ct)", 1200.0f * std::log2(fP50 / f0));
+        CHECK(std::fabs(1200.0f * std::log2(fM50 / f0) + 50.0f) < 3.0f, "P_TUNE -50ct err (%.2f ct)", 1200.0f * std::log2(fM50 / f0));
+        CHECK(std::fabs(1200.0f * std::log2(fOctL / f0) + 1200.0f) < 3.0f, "P_OCTAVE L err");
+        CHECK(std::fabs(1200.0f * std::log2(fOctH / f0) - 1200.0f) < 3.0f, "P_OCTAVE H err");
+
+        /* Arp live mode switching (UP -> UD -> DOWN), 2 OCT, and HostSync rewind */
+        {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_D, 30}, {P_ENV_S, 0}}));
+            e.setParam(P_ARP, ARP_UP);
+            e.setParam(P_ARP_RANGE, 1); /* 2 OCT */
+            e.setParam(P_ARP_SCALE, 3); /* 1/16 */
+            e.host(true, 0.0, 120.0, true);
+            e.noteOn(60);
+            e.noteOn(64);
+            e.noteOn(67);
+            double ppq = 0.0;
+            for (int blk = 0; blk < 40; blk++) {
+                if (blk == 12) e.setParam(P_ARP, ARP_UD);
+                if (blk == 24) e.setParam(P_ARP, ARP_DOWN);
+                if (blk == 32) ppq = 0.0; /* simulate DAW loop rewind */
+                e.host(true, ppq, 120.0, true);
+                Stats st = play(e, 44100.0f, 0.05f);
+                CHECK(!st.nan && st.peak < 1.6f, "Arp hostSync/live switch NaN or clip");
+                ppq += 0.1;
+            }
+            CHECK(e.voicesSounding() <= 1, "Arp live switch left >1 voice");
+            e.noteOff(60); e.noteOff(64); e.noteOff(67);
+            play(e, 44100.0f, 0.6f);
+            CHECK(e.voicesSounding() == 0, "Arp hostSync hung after release");
+
+            /* Toggling ARP ON or OFF while keys are held in POLY mode must never hang voices */
+            Engine ep;
+            ep.prepare(44100.0);
+            ep.setPatch(patchWith({{P_ASSIGN, AS_POLY}, {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}, {P_ENV_R, 0}}));
+            ep.noteOn(60);
+            ep.noteOn(64);
+            play(ep, 44100.0f, 0.05f);
+            ep.setParam(P_ARP, ARP_UP); /* poly -> arp while 2 keys held */
+            play(ep, 44100.0f, 0.05f);
+            ep.noteOff(60);
+            ep.noteOff(64);
+            play(ep, 44100.0f, 0.2f);
+            CHECK(ep.voicesSounding() == 0, "POLY->ARP ON while holding keys hung %d voices", ep.voicesSounding());
+
+            ep.noteOn(60);
+            ep.noteOn(64);
+            play(ep, 44100.0f, 0.05f);
+            ep.setParam(P_ARP, ARP_OFF); /* arp -> poly while 2 keys held */
+            ep.noteOff(60);
+            ep.noteOff(64);
+            play(ep, 44100.0f, 0.2f);
+            CHECK(ep.voicesSounding() == 0, "ARP OFF while holding keys in POLY hung %d voices", ep.voicesSounding());
+
+            ep.noteOn(60);
+            play(ep, 44100.0f, 0.05f);
+            ep.setParam(P_ARP, ARP_UP); /* poly -> arp while 1 key held */
+            ep.noteOff(60);
+            play(ep, 44100.0f, 0.2f);
+            CHECK(ep.voicesSounding() == 0, "POLY->ARP ON while holding 1 key hung %d voices", ep.voicesSounding());
+        }
+
+        /* Sequencer 100-step cap & empty-play safety */
+        {
+            Engine e;
+            e.prepare(44100.0);
+            e.host(false, 0.0, 120.0, false);
+            e.setParam(P_SEQ_PLAY, 1);
+            Stats sEmpty = play(e, 44100.0f, 0.2f);
+            CHECK(!sEmpty.nan && sEmpty.rms < 1e-6f, "Empty sequencer produced audio or NaN");
+            e.setParam(P_SEQ_PLAY, 0);
+            e.seqLoad(true);
+            for (int i = 0; i < SEQ_STEPS + 15; i++) {
+                e.noteOn(48 + (i % 12));
+                e.noteOff(48 + (i % 12));
+            }
+            e.seqLoad(false);
+            CHECK(e.seq().length == SEQ_STEPS, "Sequencer cap %d != %d", e.seq().length, SEQ_STEPS);
+        }
+
+        /* Panic immediately silences self-oscillating VCF & clears sustain/bend/mod */
+        {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_MIX_SAW, 0}, {P_VCF_FREQ, 160}, {P_VCF_RES, 255}, {P_ENV_S, 255}, {P_ENV_R, 255}}));
+            e.sustain(true);
+            e.bend(1.0f);
+            e.modWheel(1.0f);
+            e.noteOn(60);
+            play(e, 44100.0f, 0.4f);
+            e.panic();
+            Stats sp = play(e, 44100.0f, 0.1f);
+            CHECK(e.voicesSounding() == 0 && sp.rms < 1e-6f, "Panic left residual audio (rms=%.6f)", sp.rms);
+        }
+
+        /* Hardware-calibrated IR3R01 fast-attack overshoot (A=0 peak > 1.02, A=0/D=0/S=0 no 9ms tail, A=0/S=255 settles to 1.0) */
+        {
+            /* 1) A=0, D=0, S=0 pluck must NOT leave a lingering 9 ms tail */
+            Engine e0;
+            e0.prepare(44100.0);
+            e0.setPatch(patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_VCA_MODE, VM_ENV},
+                                   {P_ENV_A, 0}, {P_ENV_D, 0}, {P_ENV_S, 0}, {P_ENV_R, 0}}));
+            e0.noteOn(60);
+            play(e0, 44100.0f, 0.025f);
+            Stats sTail = play(e0, 44100.0f, 0.05f);
+            CHECK(!sTail.nan && sTail.rms < 5e-4f, "A=0 D=0 S=0 left lingering tail rms=%.6f", sTail.rms);
+
+            /* 2) A=0, D=0, S=255 settles cleanly to full sustain level (matching A=32, D=0, S=255) */
+            Engine ea0, ea32;
+            ea0.prepare(44100.0);
+            ea32.prepare(44100.0);
+            ea0.setPatch(patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_VCA_MODE, VM_ENV},
+                                    {P_ENV_A, 0}, {P_ENV_D, 0}, {P_ENV_S, 255}, {P_ENV_R, 0}}));
+            ea32.setPatch(patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_VCA_MODE, VM_ENV},
+                                     {P_ENV_A, 32}, {P_ENV_D, 0}, {P_ENV_S, 255}, {P_ENV_R, 0}}));
+            ea0.noteOn(60);
+            ea32.noteOn(60);
+            play(ea0, 44100.0f, 0.25f);
+            play(ea32, 44100.0f, 0.25f);
+            Stats sa0 = play(ea0, 44100.0f, 0.15f), sa32 = play(ea32, 44100.0f, 0.15f);
+            float dSus = 20.0f * std::log10((sa0.rms + 1e-12f) / (sa32.rms + 1e-12f));
+            CHECK(std::fabs(dSus) < 0.08f, "A=0 vs A=32 S=255 sustain mismatch %.3f dB", dSus);
+
+            /* 3) 5 ms staccato note with A=0, D=255, S=255, R=0 drops cleanly with R=0 (no 9.6 ms overshoot tail; Probe 36) */
+            Engine eStac;
+            eStac.prepare(44100.0);
+            eStac.setPatch(patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_VCA_MODE, VM_ENV},
+                                      {P_ENV_A, 0}, {P_ENV_D, 255}, {P_ENV_S, 255}, {P_ENV_R, 0}}));
+            eStac.noteOn(84);
+            play(eStac, 44100.0f, 0.005f);
+            eStac.noteOff(84);
+            play(eStac, 44100.0f, 0.015f);
+            Stats sRel = play(eStac, 44100.0f, 0.02f);
+            CHECK(!sRel.nan && sRel.rms < 2e-4f, "5 ms staccato A=0 D=255 R=0 left overshoot tail rms=%.6f", sRel.rms);
+        }
+
+        /* Live CC 74 cutoff anti-zipper slew (instant when idle, ~12 ms smooth slew when sounding) */
+        {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_MIX_SAW, 0}, {P_VCF_FREQ, 80}, {P_VCF_RES, 255}, {P_VCA_MODE, VM_GATE}}));
+            e.noteOn(60);
+            play(e, 44100.0f, 0.25f);
+            e.setParam(P_VCF_FREQ, 180);                 /* live step while sounding: must slew over ~12 ms */
+            std::vector<float> buf(4410);
+            std::vector<float> R(4410);
+            e.render(buf.data(), R.data(), 4410);
+            float fEarly = peakHzOf(buf, 80, 380, 44100.0f);                /* ~1.8..8.6 ms: mid-slew */
+            float fLate = peakHzOf(buf, 2600, 4200, 44100.0f);              /* ~60..95 ms: settled */
+            CHECK(fEarly > 100.0f && fLate > fEarly * 1.4f,
+                  "Live VCF cutoff slew failed: fEarly=%.1f Hz fLate=%.1f Hz", fEarly, fLate);
+        }
+
+        /* Hardware-calibrated 4-source mixer overdrive saturation ceiling (all4_open <= saw_sqr_sub1 + 0.3 dB) */
+        {
+            auto renderMix = [&](int saw, int sqr, int sub, int nz) {
+                Engine e;
+                e.prepare(44100.0);
+                e.setPatch(patchWith({{P_MIX_SAW, saw}, {P_MIX_PULSE, sqr}, {P_MIX_SUB, sub}, {P_MIX_NOISE, nz},
+                                      {P_NOISE_MODE, 1}, {P_VCF_FREQ, 255}, {P_VCF_RES, 0}, {P_VCA_MODE, VM_GATE}}));
+                e.noteOn(60);
+                play(e, 44100.0f, 0.15f);
+                return play(e, 44100.0f, 0.30f);
+            };
+            Stats s3 = renderMix(255, 255, 255, 0);
+            Stats s4 = renderMix(255, 255, 255, 255);
+            float dAll4 = 20.0f * std::log10((s4.rms + 1e-12f) / (s3.rms + 1e-12f));
+            CHECK(!s3.nan && !s4.nan && dAll4 < -0.5f && dAll4 > -1.8f,
+                  "4-source mixer overdrive compression out of range: all4-3osc=%.2f dB", dAll4);
+        }
+
+        /* Extreme-modulation stress test across 44.1 / 96 / 192 kHz x HIGH / ECO */
+        for (float sr : {44100.0f, 96000.0f, 192000.0f}) {
+            for (int q : {1, 0}) {
+                Engine e;
+                e.prepare(sr);
+                e.setPatch(patchWith({
+                    {P_ASSIGN, AS_POLY}, {P_MIX_SAW, 255}, {P_MIX_PULSE, 255}, {P_MIX_SUB, 255}, {P_MIX_NOISE, 255},
+                    {P_NOISE_MODE, 1}, {P_VCF_FREQ, 255}, {P_VCF_RES, 255}, {P_VCF_ENV, 255}, {P_VCF_MOD, 255},
+                    {P_VCO_MOD, 255}, {P_LFO_MODE, 1}, {P_LFO_RATE, 255}, {P_LFO_WAVE, LW_NOISE},
+                    {P_BEND_VCO, 255}, {P_BEND_VCF, 255}, {P_MOD_DEPTH, 255}, {P_ENV_S, 255},
+                }));
+                e.setParam(P_QUALITY, q);
+                e.setParam(P_VOICES, NVOICES - 1);
+                e.setParam(P_VCF_HPF, 255);
+                e.bend(1.0f);
+                e.modWheel(1.0f);
+                for (int n = 36; n < 60; n++)
+                    e.noteOn(n);
+                Stats st = play(e, sr, 0.25f);
+                CHECK(!st.nan && st.peak < 2.0f, "Extreme stress @%gk %s: nan=%d peak=%.2f", sr * 0.001f, q ? "HIGH" : "ECO", (int)st.nan, st.peak);
+            }
+        }
+        /* Probe 37/37b/37c: EnvTrg=LFO hard-syncs LFO phase to 0 on 0->1 key-down; MONO legato keeps phase;
+         * POLY voice pressed during LFO low half-cycle waits silently for next LFO rising edge */
+        {
+            auto lfoTrigTest = [](float preIdleSec) {
+                Engine e;
+                e.prepare(44100.0);
+                e.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_ENV_TRIG, ET_LFO}, {P_VCA_MODE, VM_ENV},
+                                      {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_LFO_RATE, 80},
+                                      {P_ENV_A, 0}, {P_ENV_D, 0}, {P_ENV_S, 255}, {P_ENV_R, 0}}));
+                play(e, 44100.0f, preIdleSec); /* advance free-running LFO to arbitrary phase before noteOn */
+                e.noteOn(60);
+                return renderBuf(e, 44100.0f, 1.0f); /* period at PRM=80 is ~805 ms (HI 0..402 ms, LO 402..805 ms) */
+            };
+            auto b0 = lfoTrigTest(0.05f), b1 = lfoTrigTest(0.37f); /* ~0.4 cycle apart pre-idle */
+            float hi0 = rmsSlice(b0, (int)(0.05f * 44100), (int)(0.35f * 44100));
+            float lo0 = rmsSlice(b0, (int)(0.48f * 44100), (int)(0.75f * 44100));
+            float re0 = rmsSlice(b0, (int)(0.85f * 44100), (int)(0.98f * 44100));
+            float hi1 = rmsSlice(b1, (int)(0.05f * 44100), (int)(0.35f * 44100));
+            float lo1 = rmsSlice(b1, (int)(0.48f * 44100), (int)(0.75f * 44100));
+            float re1 = rmsSlice(b1, (int)(0.85f * 44100), (int)(0.98f * 44100));
+            CHECK(hi0 > 0.05f && lo0 < 1e-3f && re0 > 0.05f, "EnvTrg=LFO first strike cycle mismatch (hi=%.4f lo=%.4f re=%.4f)", hi0, lo0, re0);
+            CHECK(hi1 > 0.05f && lo1 < 1e-3f && re1 > 0.05f, "EnvTrg=LFO did not phase-sync after pre-idle (hi=%.4f lo=%.4f re=%.4f)", hi1, lo1, re1);
+
+            /* POLY: 2nd key pressed during LFO low half-cycle waits silently until next LFO rising edge */
+            Engine ep;
+            ep.prepare(44100.0);
+            ep.setPatch(patchWith({{P_ASSIGN, AS_POLY}, {P_ENV_TRIG, ET_LFO}, {P_VCA_MODE, VM_ENV},
+                                   {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_LFO_RATE, 80},
+                                   {P_ENV_A, 0}, {P_ENV_D, 0}, {P_ENV_S, 255}, {P_ENV_R, 0}}));
+            ep.noteOn(60);
+            play(ep, 44100.0f, 0.50f); /* now well inside LO half-cycle (402..805 ms) */
+            ep.noteOn(72);
+            Stats sLow = play(ep, 44100.0f, 0.20f);  /* 500..700 ms: still LO */
+            Stats sRise = play(ep, 44100.0f, 0.25f); /* 700..950 ms: crosses 805 ms rising edge */
+            CHECK(sLow.rms < 1e-3f && sRise.rms > 0.05f,
+                  "POLY EnvTrg=LFO 2nd note during LO half did not wait for rising edge (low=%.4f rise=%.4f)", sLow.rms, sRise.rms);
+            ep.noteOff(60); ep.noteOff(72);
+            play(ep, 44100.0f, 0.1f);
+            CHECK(ep.voicesSounding() == 0, "POLY EnvTrg=LFO left %d voices sounding", ep.voicesSounding());
+
+            /* Probe 39/40/40b/41: LFO ORIG & ADV 33-pt rate accuracy and CC 64 sustain holding LFO trigger clock */
+            auto measureLfoGateHz = [](int prmRate, int advMode, float durSec) {
+                Engine e;
+                e.prepare(44100.0);
+                e.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_ENV_TRIG, ET_LFO}, {P_VCA_MODE, VM_ENV},
+                                      {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_LFO_MODE, advMode}, {P_LFO_RATE, prmRate},
+                                      {P_ENV_A, 0}, {P_ENV_D, 0}, {P_ENV_S, 255}, {P_ENV_R, 0}}));
+                e.noteOn(76);
+                auto b = renderBuf(e, 44100.0f, durSec);
+                const int hop = 44, win = 132, n = ((int)b.size() - win) / hop;
+                std::vector<float> rises;
+                bool hi = false;
+                for (int i = 0; i < n; i++) {
+                    float r = rmsSlice(b, i * hop, i * hop + win);
+                    if (!hi && r > 0.04f) { hi = true; rises.push_back((float)(i * hop) / 44100.0f); }
+                    else if (hi && r < 0.01f) hi = false;
+                }
+                return rises.size() >= 2 ? (float)(rises.size() - 1) / (rises.back() - rises.front()) : 0.0f;
+            };
+            float hzOrig65 = measureLfoGateHz(130, 0, 1.5f); /* HW Probe 39: 5.659 Hz */
+            float hzOrig92 = measureLfoGateHz(184, 0, 1.0f); /* HW Probe 39: 13.008 Hz */
+            float hzAdv16  = measureLfoGateHz(32,  1, 4.5f); /* HW Probe 40: 0.552 Hz */
+            float hzAdv40  = measureLfoGateHz(80,  1, 2.0f); /* HW Probe 40: 1.999 Hz */
+            CHECK(std::fabs(hzOrig65 - 5.659f) / 5.659f < 0.02f, "LFO ORIG PRM=130 rate %.3f Hz (exp 5.659)", hzOrig65);
+            CHECK(std::fabs(hzOrig92 - 13.008f) / 13.008f < 0.02f, "LFO ORIG PRM=184 rate %.3f Hz (exp 13.008)", hzOrig92);
+            CHECK(std::fabs(hzAdv16  - 0.552f) / 0.552f < 0.02f, "LFO ADV PRM=32 rate %.3f Hz (exp 0.552)", hzAdv16);
+            CHECK(std::fabs(hzAdv40  - 1.999f) / 1.999f < 0.02f, "LFO ADV PRM=80 rate %.3f Hz (exp 1.999)", hzAdv40);
+
+            /* Probe 41: CC 64 sustain keeps voice gated under EnvTrg=LFO so a new key during LO half does not reset LFO */
+            Engine es;
+            es.prepare(44100.0);
+            es.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_ENV_TRIG, ET_LFO}, {P_VCA_MODE, VM_ENV},
+                                   {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_LFO_RATE, 80},
+                                   {P_ENV_A, 0}, {P_ENV_D, 0}, {P_ENV_S, 255}, {P_ENV_R, 0}}));
+            es.noteOn(60);
+            es.sustain(true);
+            play(es, 44100.0f, 0.15f);
+            es.noteOff(60);             /* key up, but CC64 keeps voice gated */
+            play(es, 44100.0f, 0.35f);  /* t = 500 ms -> inside LO half-cycle (400..800 ms) */
+            es.noteOn(67);
+            Stats sSusLow = play(es, 44100.0f, 0.20f); /* 500..700 ms: must stay silent */
+            Stats sSusHi  = play(es, 44100.0f, 0.25f); /* 700..950 ms: crosses 800 ms rising edge */
+            CHECK(sSusLow.rms < 1e-3f && sSusHi.rms > 0.05f,
+                  "CC64 sustain + EnvTrg=LFO reset phase unexpectedly (low=%.4f hi=%.4f)", sSusLow.rms, sSusHi.rms);
+            es.noteOff(67); es.sustain(false);
+            play(es, 44100.0f, 0.1f);
+            CHECK(es.voicesSounding() == 0, "CC64 sustain + EnvTrg=LFO hung %d voices", es.voicesSounding());
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);

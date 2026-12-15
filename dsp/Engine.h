@@ -77,9 +77,9 @@ private:
         float ph = 0.0f, sub = 1.0f;                 /* the VCO's phase, the sub's level */
         int subN = 0;                                /* the sub's count of VCO cycles (the two-octave ones) */
         BlRing ring;
-        float env = 0.0f, amp = 0.0f;                /* the ADSR, the GATE's level */
+        float env = 0.0f, envOvs = 0.0f, amp = 0.0f; /* the ADSR, fast-attack IR3R01 overshoot, the GATE's level */
         uint8_t stage = 0;
-        float f[4] = {}, ffb = 0.0f;
+        float f[4] = {};
         float hp1 = 0.0f, hp2 = 0.0f;
         HalfBand os1, os2;
         float sm[12] = {};
@@ -100,9 +100,9 @@ private:
     float sr = 44100.0f;
     const float *tab = nullptr;
     uint32_t ageN = 0, lfoSeed = 0x9E3779B9u, nzSeed = 0xA341316Cu;
-    float nzPinkA = 0.0f, nzPinkB = 0.0f;
+    float nzPinkA = 0.0f, nzPinkB = 0.0f, nzLp1 = 0.0f, nzIc1 = 0.0f, nzIc2 = 0.0f;
     float nzBuf[CH] = {};
-    float bendV = 0.0f, modV = 0.0f, bendS = 0.0f, modS = 0.0f;
+    float bendV = 0.0f, modV = 0.0f, bendS = 0.0f, modS = 0.0f, vcfCutS = 0.0f;
     bool susOn = false, ktArmed = false;
     int keyTrans = 0;
     bool hostPlaying = false, hostSync = true;
@@ -116,8 +116,8 @@ private:
     float lastPitch = 60.0f;
     bool hasLastPitch = false;
     /* the LFO */
-    float lfoPh = 0.0f, lfoHeld = 0.0f, lfoOut = 0.0f;
-    bool lfoWrapped = false;
+    float lfoPh = 0.0f, lfoHeld = 0.0f, lfoOut = 0.0f, lfoTri = 0.0f, lfoMod = 0.0f, lfoNz = 0.0f;
+    bool lfoWrapped = false, lfoPrevHigh = true;
     /* the clock */
     double pos = 0.0;
     float bpmCur = 120.0f;
