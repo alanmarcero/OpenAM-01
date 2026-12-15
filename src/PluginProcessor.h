@@ -63,7 +63,9 @@ public:
     std::atomic<int> voicesNow{0}, seqStepNow{-1}, seqLengthNow{0}, keyTransNow{0};
     std::atomic<bool> loadingNow{false}, keyTransArmed{false}, beatLed{false};
     std::atomic<float> bpmNow{120.0f}, lfoNow{0.0f};
-    juce::MidiMessageCollector uiMidi;               /* (the ribbons: pitch bend and modulation, as from a keyboard) */
+    std::atomic<float> pitchBendNow{0.0f}, modWheelNow{0.0f};
+    juce::MidiKeyboardState keyboardState;
+    juce::MidiMessageCollector uiMidi;               /* (the ribbons and wheels: pitch bend and modulation, as from a keyboard) */
     std::atomic<float> uiScale{0.75f};
     std::atomic<bool> uiScaleSet{false};
 

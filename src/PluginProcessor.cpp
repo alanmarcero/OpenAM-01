@@ -253,6 +253,7 @@ void Am01Processor::prepareToPlay(double sampleRate, int)
 void Am01Processor::reset()
 {
     engine.panic();
+    keyboardState.allNotesOff(0);
     if (pcSeq.load() != pcDone.load()) {
         pcProgram.store(-1);
         pcDone.store(pcSeq.load());
@@ -274,9 +275,11 @@ void Am01Processor::handleMidi(const juce::MidiMessage &m)
         engine.noteOn(m.getNoteNumber());
     else if (m.isNoteOff())
         engine.noteOff(m.getNoteNumber());
-    else if (m.isPitchWheel())
-        engine.bend((float)(m.getPitchWheelValue() - 8192) / 8192.0f);
-    else if (m.isSustainPedalOn() || m.isSustainPedalOff())
+    else if (m.isPitchWheel()) {
+        const float bend = (float)(m.getPitchWheelValue() - 8192) / 8192.0f;
+        engine.bend(bend);
+        pitchBendNow.store(bend, std::memory_order_relaxed);
+    } else if (m.isSustainPedalOn() || m.isSustainPedalOff())
         engine.sustain(m.isSustainPedalOn());
     else if (m.isAllNotesOff() || m.isAllSoundOff())
         engine.allOff();
@@ -286,7 +289,12 @@ void Am01Processor::handleMidi(const juce::MidiMessage &m)
         switch (m.getControllerNumber()) {
         case 0: bankMsb = m.getControllerValue(); break;
         case 32: bankLsb = m.getControllerValue(); break;
-        case 1: engine.modWheel((float)m.getControllerValue() / 127.0f); break;
+        case 1: {
+            const float mw = (float)m.getControllerValue() / 127.0f;
+            engine.modWheel(mw);
+            modWheelNow.store(mw, std::memory_order_relaxed);
+            break;
+        }
         default: break;
         }
     }
@@ -416,7 +424,10 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
                     engine.armKeyTranspose(c.v != 0);
                 }
                 break;
-            case C_PANIC: engine.panic(); break;
+            case C_PANIC:
+                engine.panic();
+                keyboardState.allNotesOff(0);
+                break;
             default: break;
             }
         };
@@ -441,6 +452,7 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
     engine.host(playing, ppq, bpm, sent[P_HOST_SYNC] != 0);
 
     uiMidi.removeNextBlockOfMessages(midi, n);
+    keyboardState.processNextMidiBuffer(midi, 0, n, true);
     int done = 0;
     for (const auto meta : midi) {
         int at = juce::jlimit(0, n, meta.samplePosition);

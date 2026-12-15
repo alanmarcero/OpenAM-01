@@ -96,4 +96,8 @@ void drawRibbon(juce::Graphics &, juce::Rectangle<float> r, float v, bool touche
 void drawDigits(juce::Graphics &, juce::Rectangle<float> r, const juce::String &digits);
 /* the name, OpenAM-01, in square dots centred in r (sc: the pixels a panel unit, for whole-pixel dots) */
 void drawLogo(juce::Graphics &, juce::Rectangle<float> r, float sc);
+/* lower SH-101 keyboard deck surround and orange/green-striped pitch & mod wheels */
+void drawKeyboardDeck(juce::Graphics &, juce::Rectangle<float> deck, juce::Rectangle<float> pitchSlot,
+                      juce::Rectangle<float> modSlot, juce::Rectangle<float> kbWell, float sc);
+void drawSh01Wheel(juce::Graphics &, juce::Rectangle<float> slot, float value, bool isPitch, bool dragging);
 } // namespace amui
