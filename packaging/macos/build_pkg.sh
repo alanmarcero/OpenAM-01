@@ -85,13 +85,18 @@ for b in "$src"/*.component; do
         "$(basename "$b"), for Logic Pro, GarageBand, MainStage and other AU hosts."
     n=$((n + 1))
 done
+for b in "$src"/*.clap; do
+    component clap "$b" /Library/Audio/Plug-Ins/CLAP "CLAP plugin" \
+        "$(basename "$b"), for Bitwig Studio, Reaper and other CLAP hosts."
+    n=$((n + 1))
+done
 for b in "$src"/*.app; do
     component app "$b" /Applications "App" "$(basename "$b"), runs on its own, without a DAW."
     n=$((n + 1))
 done
-[ "$n" -gt 0 ] || { echo "no .vst3, .component or .app in $src" >&2; exit 1; }
+[ "$n" -gt 0 ] || { echo "no .vst3, .component, .clap or .app in $src" >&2; exit 1; }
 next="Start your DAW, or let it scan its plugins again."
-compgen -G "$src/*.vst3" >/dev/null || compgen -G "$src/*.component" >/dev/null || next="You find it in Applications."
+compgen -G "$src/*.vst3" >/dev/null || compgen -G "$src/*.component" >/dev/null || compgen -G "$src/*.clap" >/dev/null || next="You find it in Applications."
 
 cat > "$work/resources/welcome.html" <<EOF
 <!DOCTYPE html>

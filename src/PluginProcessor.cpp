@@ -634,7 +634,7 @@ bool Am01Processor::pastePatchClipboard()
 {
     if (patchClipboard_.getSize() == 0)
         return false;
-    const bool ok = applyPatchSnapshot(patchClipboard_);
+    const bool ok = applyPatchSnapshot(patchClipboard_, true);
     if (ok)
         recordUndoCheckpoint("Paste Patch");
     return ok;
@@ -653,7 +653,7 @@ juce::MemoryBlock Am01Processor::capturePatchSnapshot()
     return mb;
 }
 
-bool Am01Processor::applyPatchSnapshot(const juce::MemoryBlock &mb)
+bool Am01Processor::applyPatchSnapshot(const juce::MemoryBlock &mb, bool preserveLocked)
 {
     if (mb.getSize() == 0)
         return false;
@@ -661,10 +661,23 @@ bool Am01Processor::applyPatchSnapshot(const juce::MemoryBlock &mb)
     if (xml == nullptr || !xml->hasTagName(apvts.state.getType()))
         return false;
     auto state = juce::ValueTree::fromXml(*xml);
+    std::vector<std::pair<juce::RangedAudioParameter *, float>> preserved;
+    if (preserveLocked) {
+        const bool lockMaster = extendedSettings_.rt.lockMasterSection;
+        for (auto *p : getParameters()) {
+            if (auto *ranged = dynamic_cast<juce::RangedAudioParameter *>(p)) {
+                const auto id = ranged->getParameterID();
+                if (midiCc.isLocked(id) || (lockMaster && id == "volume"))
+                    preserved.emplace_back(ranged, ranged->getValue());
+            }
+        }
+    }
     applyingSnapshot_ = true;
     program = juce::jlimit(0, juce::jmax(0, programCount() - 1), (int)state.getProperty("program", program));
     const juce::String name = state.getProperty("patchName", programName()).toString();
     apvts.replaceState(state);
+    for (const auto &[ranged, val] : preserved)
+        ranged->setValueNotifyingHost(val);
     Program p = currentProgram();
     std::snprintf(p.name, NAME_LEN, "%s", name.substring(0, NAME_LEN - 1).toRawUTF8());
     applyProgram(p, false);
@@ -803,7 +816,7 @@ void Am01Processor::reset()
     engine.panic();
     postFx_.reset();
     safetyLimiter_.reset();
-    keyboardState.allNotesOff(0);
+    keyboardState.reset();
     ccVolScale_ = 1.0f;
     ccExprScale_ = 1.0f;
     if (pcSeq.load(std::memory_order_acquire) != pcDone.load(std::memory_order_acquire)) {
@@ -873,7 +886,7 @@ void Am01Processor::handleMidi(const juce::MidiMessage &m, bool ccConsumed)
     const int val = m.getControllerValue();
     if (cc == 120) {
         engine.panic();
-        keyboardState.allNotesOff(0);
+        keyboardState.reset();
         return;
     }
     if (cc == 123) {
@@ -1073,7 +1086,7 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
             engine.panic();
             postFx_.reset();
             safetyLimiter_.reset();
-            keyboardState.allNotesOff(0);
+            keyboardState.reset();
             midiCc.clearPerformance();
             ccVolScale_ = 1.0f;
             ccExprScale_ = 1.0f;
