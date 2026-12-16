@@ -763,6 +763,8 @@ juce::File Am01Processor::renderArpSeqMidiFile()
     const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("OpenAM-01-clips");
     dir.createDirectory();
     const auto dest = dir.getChildFile("OpenAM-01-pattern-" + juce::String(juce::Time::currentTimeMillis()) + ".mid");
+    if (dest.existsAsFile())
+        dest.deleteFile();
     if (auto out = dest.createOutputStream()) {
         out->setPosition(0);
         out->truncate();
@@ -1232,56 +1234,73 @@ void Am01Processor::setStateInformation(const void *data, int sizeInBytes)
     if (!xml || !xml->hasTagName(apvts.state.getType()))
         return;
 
-    auto suppress = lastSession_.suppressMarkingDirty();
-    Program p;
-    bool hasPatch = false;
-    if (auto *pg = xml->getChildByName("PATCH")) {
-        std::snprintf(p.name, NAME_LEN, "%s", pg->getStringAttribute("name").substring(0, NAME_LEN - 1).toRawUTF8());
-        auto text = pg->getAllSubText().toStdString();
-        hasPatch = prmParse(text.data(), text.size(), p);
-        xml->removeChildElement(pg, true);
-    }
-    if (auto *sq = xml->getChildByName("SEQUENCE")) {
-        juce::MemoryBlock mb;
-        if (mb.fromBase64Encoding(sq->getStringAttribute("data")) && mb.getSize() == sizeof(SeqData)) {
-            SeqData loadedSeq{};
-            std::memcpy(&loadedSeq, mb.getData(), sizeof(SeqData));
-            seqOut_.publish(loadedSeq);
-            seqQueue_.push(loadedSeq);
-        }
-        xml->removeChildElement(sq, true);
-    }
-    if (auto *ext = xml->getChildByName("OpenAMExtendedSettings")) {
-        extendedSettings_.fromXml(ext);
-        if (!tuningTable_.isCustomLoaded())
-            tuningTable_.resetTo12Tet(extendedSettings_.rt.masterTuneA4Hz, extendedSettings_.rt.masterTuneCents);
-        publishRtSettings();
-        publishTuningTable();
-        xml->removeChildElement(ext, true);
-    }
-    if (auto *abEl = xml->getChildByName("OpenAMAbCompare")) {
-        abSlots_.fromXml(abEl);
-        xml->removeChildElement(abEl, true);
-    }
+    {
+        auto suppress = lastSession_.suppressMarkingDirty();
+        const bool prevLock = extendedSettings_.rt.lockMasterSection;
+        const float prevMasterDb = extendedSettings_.rt.masterVolumeDb;
+        const int prevLimiterMode = extendedSettings_.rt.limiterMode;
+        const float prevCeilingDb = extendedSettings_.rt.limiterCeilingDb;
+        auto *volParam = apvts.getParameter("volume");
+        const float prevVolNorm = volParam != nullptr ? volParam->getValue() : 0.7f;
 
-    auto state = juce::ValueTree::fromXml(*xml);
-    midiCc.restoreState(state);
-    state.removeChild(state.getChildWithName("MidiCcMappings"), nullptr);
-    state.removeChild(state.getChildWithName("LockedParams"), nullptr);
-    program = juce::jlimit(0, juce::jmax(0, programCount() - 1), (int)state.getProperty("program", 0));
-    uiScale = (float)(double)state.getProperty("uiScale", 0.75);
-    uiScaleSet = (bool)state.getProperty("uiScaleSet", false);
-    keyTransPending.store((int)state.getProperty("keyTranspose", 0), std::memory_order_release);
-    apvts.replaceState(state);
-    if (hasPatch) {
-        for (int i = 0; i < NPATCH; i++)
-            p.p[i] = (int16_t)value(i);
-        applyProgram(p, false);
+        Program p;
+        bool hasPatch = false;
+        if (auto *pg = xml->getChildByName("PATCH")) {
+            std::snprintf(p.name, NAME_LEN, "%s", pg->getStringAttribute("name").substring(0, NAME_LEN - 1).toRawUTF8());
+            auto text = pg->getAllSubText().toStdString();
+            hasPatch = prmParse(text.data(), text.size(), p);
+            xml->removeChildElement(pg, true);
+        }
+        if (auto *sq = xml->getChildByName("SEQUENCE")) {
+            juce::MemoryBlock mb;
+            if (mb.fromBase64Encoding(sq->getStringAttribute("data")) && mb.getSize() == sizeof(SeqData)) {
+                SeqData loadedSeq{};
+                std::memcpy(&loadedSeq, mb.getData(), sizeof(SeqData));
+                seqOut_.publish(loadedSeq);
+                seqQueue_.push(loadedSeq);
+            }
+            xml->removeChildElement(sq, true);
+        }
+        if (auto *ext = xml->getChildByName("OpenAMExtendedSettings")) {
+            extendedSettings_.fromXml(ext);
+            if (prevLock) {
+                extendedSettings_.rt.lockMasterSection = true;
+                extendedSettings_.rt.masterVolumeDb = prevMasterDb;
+                extendedSettings_.rt.limiterMode = prevLimiterMode;
+                extendedSettings_.rt.limiterCeilingDb = prevCeilingDb;
+            }
+            if (!tuningTable_.isCustomLoaded())
+                tuningTable_.resetTo12Tet(extendedSettings_.rt.masterTuneA4Hz, extendedSettings_.rt.masterTuneCents);
+            publishRtSettings();
+            publishTuningTable();
+            xml->removeChildElement(ext, true);
+        }
+        if (auto *abEl = xml->getChildByName("OpenAMAbCompare")) {
+            abSlots_.fromXml(abEl);
+            xml->removeChildElement(abEl, true);
+        }
+
+        auto state = juce::ValueTree::fromXml(*xml);
+        midiCc.restoreState(state);
+        state.removeChild(state.getChildWithName("MidiCcMappings"), nullptr);
+        state.removeChild(state.getChildWithName("LockedParams"), nullptr);
+        program = juce::jlimit(0, juce::jmax(0, programCount() - 1), (int)state.getProperty("program", 0));
+        uiScale = (float)(double)state.getProperty("uiScale", 0.75);
+        uiScaleSet = (bool)state.getProperty("uiScaleSet", false);
+        keyTransPending.store((int)state.getProperty("keyTranspose", 0), std::memory_order_release);
+        apvts.replaceState(state);
+        if (prevLock && volParam != nullptr)
+            volParam->setValueNotifyingHost(prevVolNorm);
+        if (hasPatch) {
+            for (int i = 0; i < NPATCH; i++)
+                p.p[i] = (int16_t)value(i);
+            applyProgram(p, false);
+        }
+        const auto restoredSnap = capturePatchSnapshot();
+        undoMgr_.reset(restoredSnap);
+        if (!abSlots_.isSlotValid(abSlots_.activeSlot()))
+            abSlots_.captureCurrentIntoActive(restoredSnap);
     }
-    const auto restoredSnap = capturePatchSnapshot();
-    undoMgr_.reset(restoredSnap);
-    if (!abSlots_.isSlotValid(abSlots_.activeSlot()))
-        abSlots_.captureCurrentIntoActive(restoredSnap);
     lastSession_.onExternalStateRestored();
 }
 
