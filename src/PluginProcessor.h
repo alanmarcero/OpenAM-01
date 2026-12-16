@@ -115,7 +115,7 @@ public:
     void selectAbSlot(int slot);
     void copyAbSlot();
     juce::MemoryBlock capturePatchSnapshot();
-    bool applyPatchSnapshot(const juce::MemoryBlock &mb);
+    bool applyPatchSnapshot(const juce::MemoryBlock &mb, bool preserveLocked = false);
 
     // Drag-to-DAW WAV & MIDI exports
     juce::File renderPreviewWav();

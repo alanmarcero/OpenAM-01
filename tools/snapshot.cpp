@@ -122,7 +122,7 @@ int main(int argc, char **argv)
               "CC 121 resets pitch bend and clears MIDI CC performance overrides");
         proc.midiCc.assignCc("vcf_freq", -1);
 
-        // CC 120 immediate silence vs CC 123 release
+        // CC 120 immediate silence vs CC 123 release + post-panic Note-On must NOT be killed by stale keyboardState NoteOff
         m.clear();
         m.addEvent(juce::MidiMessage::noteOn(1, 48, (juce::uint8)120), 0);
         block(m);
@@ -130,6 +130,13 @@ int main(int argc, char **argv)
         m.addEvent(juce::MidiMessage::controllerEvent(1, 120, 0), 0);
         const float afterPanic = block(m);
         check(afterPanic < 1e-4f, "CC 120 silences audio immediately via engine.panic()");
+        m.clear();
+        m.addEvent(juce::MidiMessage::noteOn(1, 48, (juce::uint8)120), 0);
+        const float postPanicPeak = block(m);
+        check(postPanicPeak > 0.01f, "Note-On immediately after CC 120 sounds cleanly (keyboardState.reset() fix)");
+        m.clear();
+        m.addEvent(juce::MidiMessage::noteOff(1, 48), 0);
+        block(m);
 
         // Ignore Program Change toggle & ExtendedSettings / A/B / Undo round-trip
         auto ext = proc.extendedSettings();
@@ -177,6 +184,22 @@ int main(int argc, char **argv)
                   && restored.extendedSettings().rt.limiterMode == 2
                   && std::abs(lockedVol - 0.42f) < 0.01f,
               "lockMasterSection preserves master volume & limiter across setStateInformation()");
+
+        // Regression: pastePatchClipboard preserves locked volume & locked parameters
+        if (auto *vp = restored.apvts.getParameter("volume"))
+            vp->setValueNotifyingHost(0.90f);
+        restored.copyPatchClipboard();
+        if (auto *vp = restored.apvts.getParameter("volume"))
+            vp->setValueNotifyingHost(0.35f);
+        restored.setValue(am::P_VCF_FREQ, 150);
+        restored.midiCc.setLocked("vcf_freq", true);
+        restored.pastePatchClipboard();
+        const float pasteVol = restored.apvts.getParameter("volume") != nullptr
+                                   ? restored.apvts.getParameter("volume")->getValue()
+                                   : 0.0f;
+        check(std::abs(pasteVol - 0.35f) < 0.01f && restored.value(am::P_VCF_FREQ) == 150,
+              "pastePatchClipboard preserves locked master volume and locked parameters");
+        restored.midiCc.setLocked("vcf_freq", false);
 
         // Regression: renderPreviewWav overwrites cleanly without growing or corrupting existing file
         const juce::File wav1 = proc.renderPreviewWav();
