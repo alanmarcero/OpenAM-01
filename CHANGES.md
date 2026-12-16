@@ -3,6 +3,10 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.7.0
+- Commercial suite upgrade: lock-free RT queues, MIDI fixes, shared suite toolbar/browser/settings, and CLAP format.
+- Fix LastSessionState restore scope, preserve locked master section and locked params on state restore/paste, fix WAV overwrite and Linux standalone config path, use keyboardState.reset() on panic, and add CLAP to macOS .pkg.
+
 ## 0.6.0
 - Add Roland SH-101-inspired lower keyboard deck (2000 x 1020) with 32-key onscreen keyboard (F2-C5) and `BENDER / MOD` section featuring orange-striped spring-return PITCH wheel and green-striped latching MOD wheel synced with the upper touch ribbons, incoming MIDI, and grey/red/blue panel color modes.
 
