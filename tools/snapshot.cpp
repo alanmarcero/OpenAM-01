@@ -160,6 +160,32 @@ int main(int argc, char **argv)
         restored.selectAbSlot(1);
         check(restored.value(am::P_VCF_FREQ) == 200, "A/B slot B survives DAW state round-trip");
 
+        // Regression: lockMasterSection preserves master volume & limiter across setStateInformation()
+        auto lockExt = restored.extendedSettings();
+        lockExt.rt.lockMasterSection = true;
+        lockExt.rt.masterVolumeDb = -4.5f;
+        lockExt.rt.limiterMode = 2;
+        restored.applyExtendedSettings(lockExt);
+        if (auto *vp = restored.apvts.getParameter("volume"))
+            vp->setValueNotifyingHost(0.42f);
+        restored.setStateInformation(fullState.getData(), (int)fullState.getSize());
+        const float lockedVol = restored.apvts.getParameter("volume") != nullptr
+                                    ? restored.apvts.getParameter("volume")->getValue()
+                                    : 0.0f;
+        check(restored.extendedSettings().rt.lockMasterSection
+                  && std::abs(restored.extendedSettings().rt.masterVolumeDb - (-4.5f)) < 0.01f
+                  && restored.extendedSettings().rt.limiterMode == 2
+                  && std::abs(lockedVol - 0.42f) < 0.01f,
+              "lockMasterSection preserves master volume & limiter across setStateInformation()");
+
+        // Regression: renderPreviewWav overwrites cleanly without growing or corrupting existing file
+        const juce::File wav1 = proc.renderPreviewWav();
+        const juce::int64 sz1 = wav1.getSize();
+        const juce::File wav2 = proc.renderPreviewWav();
+        check(wav1.existsAsFile() && wav2 == wav1 && sz1 > 44 && wav2.getSize() == sz1,
+              "renderPreviewWav overwrites cleanly with identical file size");
+        wav2.deleteFile();
+
         // Restore defaults for snapshot capture
         ext.rt.ignoreProgramChange = false;
         ext.rt.vintageDrift = 0.5f;
