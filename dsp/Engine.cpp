@@ -198,7 +198,7 @@ Engine::Engine()
 
 void Engine::prepare(double sampleRate)
 {
-    sr = (float)sampleRate;
+    sr = sampleRate > 1.0 ? (float)sampleRate : 44100.0f;
     for (auto &v : V) {
         uint32_t s = v.seed;
         float own = v.own, ph = v.ph, sub = v.sub;
@@ -210,16 +210,37 @@ void Engine::prepare(double sampleRate)
         v.sub = sub;
         v.subN = subN;
     }
-    dcK = 1.0f - 2.0f * PI * 10.6f / sr;
+    nKeys = 0;
+    std::memset(holdKeys, 0, sizeof holdKeys);
+    arpN = 0;
+    arpI = -1;
+    arpDir = 1;
+    arpRunning = arpLatched = false;
+    lineNote = -1;
+    playStep = -1;
+    stepIdx = -1;
+    stepHigh = false;
+    pos = 0.0;
+    loading = legatoNext = false;
+    susOn = ktArmed = false;
+    bendS = bendV = modS = modV = chPressureV = 0.0f;
+    std::memset(mpeChBend, 0, sizeof mpeChBend);
+    std::memset(mpeChSlide, 0, sizeof mpeChSlide);
+    std::memset(mpeChPress, 0, sizeof mpeChPress);
+    std::memset(outL, 0, sizeof outL);
+    std::memset(outR, 0, sizeof outR);
+    std::memset(nzBuf, 0, sizeof nzBuf);
+    dcK = std::exp(-2.0f * PI * 10.6f / sr);
     dcL = dcR = dcxL = dcxR = 0.0f;
     nzPinkA = nzPinkB = nzLp1 = nzIc1 = nzIc2 = 0.0f;
-    lfoNz = 0.0f;
-    lfoTri = 0.0f;
-    lfoMod = 0.0f;
+    lfoPh = lfoHeld = lfoOut = lfoNz = lfoTri = lfoMod = 0.0f;
+    lfoWrapped = false;
     lfoPrevHigh = true;
     vcfCutS = unit(P[P_VCF_FREQ]);
     hasLastPitch = false;
     gpos = CH;
+    midiOutCount = 0;
+    blockRenderPos = 0;
 }
 
 void Engine::setPatch(const Program &p)
@@ -373,7 +394,10 @@ void Engine::setPolyphonyLimitOverride(int limit) { polyLimitOverride = limit < 
 void Engine::setVoiceStealMode(int mode) { voiceStealMode = mode < 0 ? 0 : mode > 3 ? 3 : mode; }
 void Engine::setNotePriorityOverride(int mode) { notePriorityMode = mode < 0 ? 0 : mode > 3 ? 3 : mode; }
 void Engine::setPitchBendRangeOverride(int semitones) { bendRangeOverride = semitones < 0 ? 0 : semitones > 48 ? 48 : semitones; }
-void Engine::setQualityOverride(int osFactor) { qualityOverride = osFactor; }
+void Engine::setQualityOverride(int osFactor)
+{
+    qualityOverride = osFactor <= 0 ? 0 : osFactor == 1 ? 1 : osFactor == 2 ? 2 : 4;
+}
 void Engine::resetControllers()
 {
     bendV = bendS = 0.0f;
@@ -1278,29 +1302,47 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         const float G = g * inv1pg, G2 = G * G, G3 = G2 * G, G4 = G2 * G2;
         const float fourK = 4.0f * k, invLin = 1.0f / (1.0f + fourK * G4);
         const float inc = cur[SM_INC] * iso, pw = cur[SM_PW], gP = cur[SM_GP], gS = cur[SM_GS], gB = cur[SM_GB];
+        const float pwStepSub = stp[SM_PW] * iso;
+        float pw0 = pw - stp[SM_PW];
         float yos[4];
         for (int q = 0; q < os; q++) {
             /* the VCO: one phase, the sawtooth and the pulse from it, the sub counting its cycles; each corner
-             * band-limited where it falls between the samples */
+             * band-limited where it falls between the samples (including bidirectional PWM crossings) */
+            const float pw1 = pw0 + pwStepSub;
             float old = v.ph, p = old + inc;
-            if (old < pw && p >= pw)
-                v.ring.add(tab, -2.0f * gP, minf((p - pw) / inc, 0.999f), 0);
+            if (gP != 0.0f) {
+                if (old < pw0 && p >= pw1) {
+                    const float denom = inc - pwStepSub;
+                    const float d = denom > 1e-12f ? clampf((p - pw1) / denom, 0.0f, 0.999f) : 0.0f;
+                    v.ring.add(tab, -2.0f * gP, d, 0);
+                } else if (old >= pw0 && p < pw1) {
+                    const float denom = pwStepSub - inc;
+                    const float d = denom > 1e-12f ? clampf((pw1 - p) / denom, 0.0f, 0.999f) : 0.0f;
+                    v.ring.add(tab, 2.0f * gP, d, 0);
+                }
+            }
             if (p >= 1.0f) {
                 p -= 1.0f;
-                float d = minf(p / inc, 0.999f);
+                const float d = inc > 1e-12f ? clampf(p / inc, 0.0f, 0.999f) : 0.0f;
                 float was = v.sub;
                 if (subType == ST_1OCT)
-                    v.sub = -v.sub;
+                    v.sub = v.sub >= 0.0f ? -1.0f : 1.0f;
                 else {
                     v.subN = (v.subN + 1) & 3;
                     v.sub = subType == ST_2OCT ? (v.subN < 2 ? 1.0f : -1.0f) : SUB2P[v.subN];
                 }
-                v.ring.add(tab, 2.0f * gS + 2.0f * gP + (v.sub - was) * gB, d, 0);
-                if (p >= pw)
-                    v.ring.add(tab, -2.0f * gP, minf((p - pw) / inc, 0.999f), 0);
+                const float jump = 2.0f * gS + 2.0f * gP + (v.sub - was) * gB;
+                if (jump != 0.0f)
+                    v.ring.add(tab, jump, d, 0);
+                if (gP != 0.0f && p >= pw1) {
+                    const float denom = inc - pwStepSub;
+                    const float df = denom > 1e-12f ? clampf((p - pw1) / denom, 0.0f, 0.999f) : 0.0f;
+                    v.ring.add(tab, -2.0f * gP, df, 0);
+                }
             }
             v.ph = p;
-            float naive = gS * (1.0f - 2.0f * p) + gP * (p < pw ? 1.0f : -1.0f) + gB * v.sub;
+            pw0 = pw1;
+            float naive = gS * (1.0f - 2.0f * p) + gP * (p < pw1 ? 1.0f : -1.0f) + gB * v.sub;
             float x = v.ring.out(naive) + nzSample;
             yos[q] = f4(x, G, G2, G3, G4, inv1pg, fourK, invLin) * makeup;
         }

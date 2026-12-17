@@ -22,7 +22,7 @@
 
 namespace am
 {
-constexpr int MAXV = 24, VOICE_POOL = 96, CH = 16, NKEYS = 32, UNISON_N = 4;
+constexpr int MAXV = 24, VOICE_POOL = 96, CH = 16, NKEYS = 128, UNISON_N = 4;
 
 class Engine
 {

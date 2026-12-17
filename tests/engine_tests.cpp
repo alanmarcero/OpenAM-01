@@ -1025,6 +1025,63 @@ int main(int argc, char **argv)
             play(es, 44100.0f, 0.1f);
             CHECK(es.voicesSounding() == 0, "CC64 sustain + EnvTrg=LFO hung %d voices", es.voicesSounding());
         }
+        {
+            /* Regression: switching sub-osc from 2-oct narrow pulse to 1-oct must normalize amplitude to +-1 */
+            Engine eBase;
+            eBase.prepare(44100.0);
+            eBase.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_MIX_SAW, 0}, {P_MIX_PULSE, 0}, {P_MIX_NOISE, 0},
+                                      {P_MIX_SUB, 255}, {P_MIX_SUB_TYPE, ST_1OCT}, {P_VCF_FREQ, 255},
+                                      {P_VCA_MODE, VM_GATE}}));
+            eBase.noteOn(60);
+            play(eBase, 44100.0f, 0.05f);
+            float baseRms = play(eBase, 44100.0f, 0.15f).rms;
+            for (int delay = 17; delay <= 290; delay += 37) {
+                Engine eSw;
+                eSw.prepare(44100.0);
+                eSw.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_MIX_SAW, 0}, {P_MIX_PULSE, 0}, {P_MIX_NOISE, 0},
+                                        {P_MIX_SUB, 255}, {P_MIX_SUB_TYPE, 0}, {P_VCF_FREQ, 255},
+                                        {P_VCA_MODE, VM_GATE}}));
+                eSw.noteOn(60);
+                std::vector<float> tmpL((size_t)delay), tmpR((size_t)delay);
+                eSw.render(tmpL.data(), tmpR.data(), delay);
+                eSw.setParam(P_MIX_SUB_TYPE, ST_1OCT);
+                play(eSw, 44100.0f, 0.05f);
+                float swRms = play(eSw, 44100.0f, 0.15f).rms;
+                CHECK(std::fabs(swRms - baseRms) / baseRms < 0.05f,
+                      "sub switch delay=%d rms=%.4f (exp %.4f)", delay, swRms, baseRms);
+            }
+
+            /* Regression: prepare() clears held keys so re-pressing a previously held note sounds */
+            Engine ePrep;
+            ePrep.prepare(44100.0);
+            ePrep.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}}));
+            ePrep.noteOn(60);
+            play(ePrep, 44100.0f, 0.02f);
+            ePrep.prepare(44100.0);
+            ePrep.noteOn(60);
+            float rPrep = play(ePrep, 44100.0f, 0.05f).rms;
+            CHECK(rPrep > 0.05f, "prepare() mid-note left note 60 silenced (rms=%.5f)", rPrep);
+
+            /* Regression: >32 simultaneous keys release cleanly with zero stuck voices */
+            Engine eKeys;
+            eKeys.prepare(44100.0);
+            eKeys.setPatch(patchWith({{P_ASSIGN, AS_POLY}, {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_R, 0}}));
+            for (int n = 10; n < 60; n++) eKeys.noteOn(n);
+            for (int n = 10; n < 60; n++) eKeys.noteOff(n);
+            play(eKeys, 44100.0f, 0.2f);
+            CHECK(eKeys.voicesSounding() == 0, "50-key release hung %d voices", eKeys.voicesSounding());
+
+            /* Regression: setQualityOverride clamps unsupported values (no stack overflow / desync) */
+            for (int q : {-1, 0, 1, 2, 3, 4, 8, 16}) {
+                Engine eQ;
+                eQ.prepare(44100.0);
+                eQ.setQualityOverride(q);
+                eQ.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}}));
+                eQ.noteOn(60);
+                Stats st = play(eQ, 44100.0f, 0.02f);
+                CHECK(st.nan == 0 && st.rms > 0.01f, "qualityOverride=%d bad output (nan=%d rms=%.4f)", q, st.nan, st.rms);
+            }
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
