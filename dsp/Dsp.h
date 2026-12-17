@@ -30,7 +30,10 @@ inline float fexp2(float x)
     p = p * f + 2.402264689e-01f;
     p = p * f + 6.931472057e-01f;
     p = p * f + 1.0f;
-    return std::ldexp(p, (int)fl);
+    const uint32_t bits = static_cast<uint32_t>(static_cast<int>(fl) + 127) << 23;
+    float scale = 0.0f;
+    std::memcpy(&scale, &bits, sizeof(scale));
+    return p * scale;
 }
 /* a transconductor's curve: L tanh(x / L), L the level it saturates at (Pade, flat at +-3) */
 inline float ota(float x)
