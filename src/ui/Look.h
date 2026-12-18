@@ -56,7 +56,7 @@ void drawKnobPointer(juce::Graphics &, juce::Rectangle<float> r, float pos, Knob
 void drawKnobScale(juce::Graphics &, juce::Point<float> c, float radius, KnobKind kind);
 /* a key's face (satin silver, in its dark well) and an LED's lens (level 0..1) */
 void drawKey(juce::Graphics &, juce::Rectangle<float> face, bool down, bool over);
-void drawLed(juce::Graphics &, juce::Rectangle<float> lens, float level);
+void drawLed(juce::Graphics &, juce::Rectangle<float> lens, float level, bool emissiveOnly = false);
 /* a legend (the panel's print, enlarged by legendSize; '\n' starts a second line) and a section title (not enlarged) */
 void drawLegend(juce::Graphics &, const juce::String &, juce::Rectangle<float>, float size = 12.0f,
                 juce::Justification j = juce::Justification::centred, juce::Colour c = col::legend);
@@ -83,17 +83,18 @@ void drawMetalSwitch(juce::Graphics &, juce::Rectangle<float> r, int n, int pos)
 /* lines of cols characters in LcdFont.h's dots, as large as fits r in whole pixels and centred: the lit dots with their
  * soft glow, the unlit ones in their own colour (an LCD's ghost grid) */
 void drawDotMatrix(juce::Graphics &, juce::Rectangle<float> r, const juce::StringArray &lines, int cols, juce::Colour lit,
-                   juce::Colour unlit);
+                   juce::Colour unlit, bool emissiveOnly = false);
 /* the backlit LCD in r: its bezel and glass (drawn with the panel), and two lines of twenty characters (pointedAt: the
  * mouse over it, its lip a little brighter) */
 void drawLcdWindow(juce::Graphics &, juce::Rectangle<float> r);
-void drawLcd(juce::Graphics &, juce::Rectangle<float> r, const juce::String &line1, const juce::String &line2, bool pointedAt);
+void drawLcd(juce::Graphics &, juce::Rectangle<float> r, const juce::String &line1, const juce::String &line2, bool pointedAt,
+             bool emissiveOnly = false);
 /* a ribbon's frame r (drawn with the panel; centre: marks at its middle, the pitch ribbon's), and its light pipe lit
  * where it is held (v 0..1) */
 void drawRibbonFrame(juce::Graphics &, juce::Rectangle<float> r, bool centre);
-void drawRibbon(juce::Graphics &, juce::Rectangle<float> r, float v, bool touched);
+void drawRibbon(juce::Graphics &, juce::Rectangle<float> r, float v, bool touched, bool emissiveOnly = false);
 /* red seven-segment digits behind a dark window (the SH-01A's display) */
-void drawDigits(juce::Graphics &, juce::Rectangle<float> r, const juce::String &digits);
+void drawDigits(juce::Graphics &, juce::Rectangle<float> r, const juce::String &digits, bool emissiveOnly = false);
 /* the name, OpenAM-01, in square dots centred in r (sc: the pixels a panel unit, for whole-pixel dots) */
 void drawLogo(juce::Graphics &, juce::Rectangle<float> r, float sc);
 /* lower SH-101 keyboard deck surround and orange/green-striped pitch & mod wheels */

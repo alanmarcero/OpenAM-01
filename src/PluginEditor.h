@@ -93,7 +93,7 @@ private:
     std::vector<Dial> dials;
     std::vector<juce::Rectangle<float>> slots, ribbons;
     juce::Rectangle<float> logo;
-    juce::Image background;
+    juce::Image background, litFrame_, bloomSrc_, bloomTmp_;
     float backgroundScale = 0.0f;
     bool menuOpen = false;                       /* (MENU's LED) */
     bool keyboardDeckVisible_ = true;

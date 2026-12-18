@@ -16,6 +16,7 @@ All plugins in this collection are in beta. The Windows build is the main releas
 
 - SH-01A voice architecture per note: VCO (RANGE 64' to 2', LFO MOD, PULSE WIDTH manual or swept by LFO or envelope), Source Mixer (pulse, sawtooth, sub-oscillator 1 or 2 octaves down or narrow pulse 2 octaves down, noise), self-oscillating 4-pole VCF (FREQ, RES, ENV, MOD, KYBD), per-voice 12 dB/oct Butterworth high-pass filter (HPF slider in VCF, 20 Hz to 4 kHz), VCA on envelope or gate, and single ADSR triggered by GATE+TRIG, GATE (respecting legato), or LFO cycle.
 - Six-waveform LFO (sawtooth, reverse sawtooth, triangle, square, random, noise) with live rate LED.
+- Optical bloom on the LEDs, the LCD, the bank digits, and a held ribbon. The panel paint stays matte.
 - Assign modes: MONO, UNISON, POLY (4 to 24 voices in steps of 4 via MENU), and CHORD (up to 4 voice offsets).
 - Dedicated UNISON panel section with variable voice count (2 to 24 voices, default 4), live detune (0 to 50 cents), MONO/POLY unison toggle (up to 96 pooled voices with HOLD/sustain support), and constant-power stereo pan spread (0 to 100%).
 - Portamento (off, auto/legato, on), bender VCO and VCF depths, C2/mod-wheel LFO depth, dual front-panel pitch/mod ribbons, SH-101-inspired 32-key onscreen keyboard (F2-C5) with spring-return PITCH and latching MOD wheels, TRANSPOSE L/M/H, KEY TRANSPOSE, and master TUNE.
