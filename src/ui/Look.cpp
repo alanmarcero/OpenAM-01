@@ -267,17 +267,20 @@ void drawKey(juce::Graphics &g, juce::Rectangle<float> face, bool down, bool ove
     g.drawRoundedRectangle(key, rad, jmax(0.5f, h * 0.03f));
 }
 
-void drawLed(juce::Graphics &g, juce::Rectangle<float> lens, float level)
+void drawLed(juce::Graphics &g, juce::Rectangle<float> lens, float level, bool emissiveOnly)
 {
     using namespace juce;
     level = jlimit(0.0f, 1.0f, level);
-    const float h = lens.getHeight();
-    if (level > 0.01f) {                               /* its red light on the panel round it (level squared: a dim one barely glows) */
-        auto c = lens.getCentre();
-        ColourGradient glow(col::red.withAlpha(0.42f * level * level), c.x, c.y, col::red.withAlpha(0.0f), c.x + lens.getWidth() * 1.05f, c.y, true);
-        g.setGradientFill(glow);
-        g.fillEllipse(lens.withSizeKeepingCentre(lens.getWidth() * 2.1f, lens.getWidth() * 1.5f));
+    if (emissiveOnly) {
+        if (level <= 0.04f)
+            return;
+        g.setColour(Colour(0xFFFF2C18));
+        g.fillRect(lens);
+        g.setColour(Colour(0xFFFFF0E8));
+        g.fillRect(lens.reduced(lens.getWidth() * 0.28f, lens.getHeight() * 0.28f));
+        return;
     }
+    const float h = lens.getHeight();
     /* the bezel: black, the lens flush in it */
     g.setColour(col::slot);
     g.fillRoundedRectangle(lens.expanded(h * 0.22f), h * 0.18f);
@@ -703,7 +706,7 @@ void drawMetalSwitch(juce::Graphics &g, juce::Rectangle<float> r, int n, int pos
 }
 
 void drawDotMatrix(juce::Graphics &g, juce::Rectangle<float> r, const juce::StringArray &lines, int cols, juce::Colour lit,
-                   juce::Colour unlit)
+                   juce::Colour unlit, bool emissiveOnly)
 {
     using namespace juce;
     /* square dots: a character five across and a dot apart, the lines a dot and a half apart; the pitch and the
@@ -743,11 +746,13 @@ void drawDotMatrix(juce::Graphics &g, juce::Rectangle<float> r, const juce::Stri
         }
     }
 
-    /* the lit dots glow into the glass round them, then the dots themselves */
+    if (emissiveOnly) {
+        g.setColour(Colour(0xFFFFC080));
+        g.fillPath(ink);
+        return;
+    }
     g.setColour(unlit);
     g.fillPath(ghost);
-    if (!ink.isEmpty())
-        DropShadow(lit.withMultipliedAlpha(0.5f), jmax(2, (int)std::lround(pitch * 1.3f)), {}).drawForPath(g, ink);
     g.setColour(lit);
     g.fillPath(ink);
 }
@@ -784,9 +789,16 @@ void drawLcdWindow(juce::Graphics &g, juce::Rectangle<float> r)
     g.fillRect(glass.getRight() - 1.0f, glass.getY(), 1.0f, glass.getHeight());
 }
 
-void drawLcd(juce::Graphics &g, juce::Rectangle<float> r, const juce::String &line1, const juce::String &line2, bool pointedAt)
+void drawLcd(juce::Graphics &g, juce::Rectangle<float> r, const juce::String &line1, const juce::String &line2, bool pointedAt,
+             bool emissiveOnly)
 {
     using namespace juce;
+    if (emissiveOnly) {
+        const auto glass = r.reduced(LCD_BEZEL, LCD_BEZEL_Y);
+        drawDotMatrix(g, glass.withSizeKeepingCentre(358.0f, glass.getHeight()), StringArray(line1, line2), 20, col::lcdInk,
+                      col::lcdInk.withAlpha(0.07f), true);
+        return;
+    }
     if (pointedAt) {                                   /* (drawLcdWindow's lip, 10% brighter) */
         Path lip;
         lip.addRoundedRectangle(r, 4.0f);
@@ -883,7 +895,7 @@ void drawRibbonFrame(juce::Graphics &g, juce::Rectangle<float> r, bool centre)
     }
 }
 
-void drawRibbon(juce::Graphics &g, juce::Rectangle<float> r, float v, bool touched)
+void drawRibbon(juce::Graphics &g, juce::Rectangle<float> r, float v, bool touched, bool emissiveOnly)
 {
     using namespace juce;
     if (!touched)
@@ -891,9 +903,13 @@ void drawRibbon(juce::Graphics &g, juce::Rectangle<float> r, float v, bool touch
     const float k = r.getWidth() / 2.4f;                /* (the pipe: as drawRibbonFrame's) */
     const Rectangle<float> pipe(r.getX() + k * 1.78f, r.getY() + k * 0.55f, k * 0.2f, r.getHeight() - k * 1.1f);
     const float y = pipe.getBottom() - pipe.getHeight() * jlimit(0.0f, 1.0f, v), len = r.getWidth() * 0.45f;
-    /* where it is held: a short segment of cool light in the pipe, its halo on the bezel round it */
-    g.setGradientFill(ColourGradient(col::pipe.withAlpha(0.4f), pipe.getCentreX(), y, col::pipe.withAlpha(0.0f), pipe.getCentreX() + len * 0.75f, y, true));
-    g.fillEllipse(Rectangle<float>(len * 1.5f, len * 2.2f).withCentre({pipe.getCentreX(), y}));
+    if (emissiveOnly) {
+        g.setColour(Colour(0xFFD2DCFF));
+        g.fillRect(pipe.withY(y - len * 0.28f).withHeight(len * 0.56f));
+        g.setColour(Colour(0xFFF7F9FF));
+        g.fillRect(pipe.withY(y - len * 0.1f).withHeight(len * 0.2f));
+        return;
+    }
     Graphics::ScopedSaveState ss(g);
     Path clip;
     clip.addRoundedRectangle(pipe, pipe.getWidth() * 0.5f);
@@ -904,15 +920,17 @@ void drawRibbon(juce::Graphics &g, juce::Rectangle<float> r, float v, bool touch
     g.fillRect(pipe.withY(y - len * 0.7f).withHeight(len * 1.4f));
 }
 
-void drawDigits(juce::Graphics &g, juce::Rectangle<float> r, const juce::String &digits)
+void drawDigits(juce::Graphics &g, juce::Rectangle<float> r, const juce::String &digits, bool emissiveOnly)
 {
     using namespace juce;
     static const uint8_t SEG[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};   /* a b c d e f g, bit 0 first */
-    /* the window: the SH-01A's dark red filter, flush */
-    g.setColour(Colours::white.withAlpha(0.12f));
-    g.fillRoundedRectangle(r.expanded(1.0f).translated(0.5f, 1.0f), 2.0f);
-    g.setColour(col::digits);
-    g.fillRoundedRectangle(r, 2.0f);
+    if (!emissiveOnly) {
+        /* the window: the SH-01A's dark red filter, flush */
+        g.setColour(Colours::white.withAlpha(0.12f));
+        g.fillRoundedRectangle(r.expanded(1.0f).translated(0.5f, 1.0f), 2.0f);
+        g.setColour(col::digits);
+        g.fillRoundedRectangle(r, 2.0f);
+    }
     const int n = digits.length();
     const float dh = r.getHeight() * 0.62f, dw = dh * 0.55f, t = dh * 0.13f, gap = dw * 0.45f;
     const float x0 = r.getCentreX() - ((float)n * dw + (float)(n - 1) * gap) * 0.5f, ym = r.getCentreY();
@@ -923,6 +941,9 @@ void drawDigits(juce::Graphics &g, juce::Rectangle<float> r, const juce::String 
         const Line<float> segs[7] = {{x, yt, x + dw, yt}, {x + dw, yt, x + dw, ym}, {x + dw, ym, x + dw, yb}, {x, yb, x + dw, yb},
                                      {x, ym, x, yb},      {x, yt, x, ym},           {x, ym, x + dw, ym}};
         for (int s = 0; s < 7; s++) {
+            const bool lit = (on >> s) & 1;
+            if (emissiveOnly && !lit)
+                continue;
             auto l = segs[s];
             auto dir = (l.getEnd() - l.getStart()) / l.getLength(), nrm = Point<float>(-dir.y, dir.x) * (t * 0.5f);
             auto a = l.getStart() + dir * (t * 0.6f), b = l.getEnd() - dir * (t * 0.6f);
@@ -934,16 +955,18 @@ void drawDigits(juce::Graphics &g, juce::Rectangle<float> r, const juce::String 
             p.lineTo(b - nrm);
             p.lineTo(a - nrm);
             p.closeSubPath();
-            const bool lit = (on >> s) & 1;
             auto slant = AffineTransform::shear(-0.1f, 0.0f).translated(ym * 0.1f, 0.0f);
-            if (lit) {
-                g.setColour(col::red.withAlpha(0.25f));
-                g.strokePath(p, PathStrokeType(t * 0.7f), slant);
-            }
-            g.setColour(lit ? col::red.brighter(0.1f) : col::digits.withMultipliedBrightness(1.18f));
+            if (emissiveOnly)
+                g.setColour(Colour(0xFFFF2A18));
+            else if (lit)
+                g.setColour(col::red.brighter(0.1f));
+            else
+                g.setColour(col::digits.withMultipliedBrightness(1.18f));
             g.fillPath(p, slant);
         }
     }
+    if (emissiveOnly)
+        return;
     g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.08f), r.getX(), r.getY(), Colours::transparentWhite, r.getX(), r.getCentreY(), false));
     g.fillRoundedRectangle(r, 2.0f);
 }
