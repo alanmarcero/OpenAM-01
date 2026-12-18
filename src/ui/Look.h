@@ -3,7 +3,7 @@
 /* OpenAM-01's look: the SH-01A's own face on a rack front between two ears. A warm olive-grey metal panel
  * lit from the top left, ruled title cells, off-white legends in a Helvetica Bold twin, long-throw sliders with green
  * and orange stripes, smooth matte black knobs with orange pointers, satin silver keys with red LEDs, slide switches
- * (black toggles, spun aluminium caps), two ribbons with light pipes, the name in square dots and a backlit dot-matrix
+ * (black toggles, spun aluminium caps), the name in square dots and a backlit dot-matrix
  * LCD. The fonts are embedded (Public Sans, Fira Sans: SIL OFL, fonts/). */
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -17,11 +17,11 @@ namespace col
 {
 /* the SH-01A's colours, grey, red and blue, in panelcolour::NAMES's order */
 const juce::Colour faces[] = {juce::Colour(0xff716f62), juce::Colour(0xff8b3b37), juce::Colour(0xff36688a)};
-/* panel: the face shown (PANEL COLOUR); its rules, ears and ribbon bezels follow it */
+/* panel: the face shown (PANEL COLOUR); its rules and ears follow it */
 inline juce::Colour panel = faces[0];
 const juce::Colour legend{0xffe3e3de}, slot{0xff13120e}, cap{0xff262420}, capTop{0xff35332e},
     green{0xff7cba62}, orange{0xffd4763a}, knob{0xff33322d}, knobSide{0xff1e1d1a}, pointer{0xffd8803f}, key{0xffcdccc5},
-    ledOff{0xff2e1f1c}, red{0xfff0301c}, pad{0xff42413d}, pipe{0xffa8b0e6}, metal{0xffc4c1ba}, dots{0xffb8b7ad},
+    ledOff{0xff2e1f1c}, red{0xfff0301c}, metal{0xffc4c1ba}, dots{0xffb8b7ad},
     ledCore{0xffffb06a}, digits{0xff1c0a0a}, lcdInk{0xffff8a30}, lcdGlass{0xff0b0807};
 }
 
@@ -89,10 +89,6 @@ void drawDotMatrix(juce::Graphics &, juce::Rectangle<float> r, const juce::Strin
 void drawLcdWindow(juce::Graphics &, juce::Rectangle<float> r);
 void drawLcd(juce::Graphics &, juce::Rectangle<float> r, const juce::String &line1, const juce::String &line2, bool pointedAt,
              bool emissiveOnly = false);
-/* a ribbon's frame r (drawn with the panel; centre: marks at its middle, the pitch ribbon's), and its light pipe lit
- * where it is held (v 0..1) */
-void drawRibbonFrame(juce::Graphics &, juce::Rectangle<float> r, bool centre);
-void drawRibbon(juce::Graphics &, juce::Rectangle<float> r, float v, bool touched, bool emissiveOnly = false);
 /* red seven-segment digits behind a dark window (the SH-01A's display) */
 void drawDigits(juce::Graphics &, juce::Rectangle<float> r, const juce::String &digits, bool emissiveOnly = false);
 /* the name, OpenAM-01, in square dots centred in r (sc: the pixels a panel unit, for whole-pixel dots) */
