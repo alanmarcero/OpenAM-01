@@ -8,7 +8,7 @@
  *              attack comes with GATE+TRIG, GATE or every LFO cycle
  *   LFO        one for all the voices: sawtooth, reverse sawtooth, triangle, square, random, noise
  *   play       24 voices (VOICES: down to the SH-01A's 4, in fours): MONO, UNISON (four voices on one note), POLY, CHORD (up to four voices, shifted); PORTAMENTO
- *              off, auto (legato only) or on; the BENDER's VCO and VCF depths; the MOD depth for the C2 ribbon / mod
+ *              off, auto (legato only) or on; the BENDER's VCO and VCF depths; the MOD depth for the mod
  *              wheel; HOLD; TRANSPOSE L / M / H; KEY TRANSPOSE; TUNE
  *   ARPEGGIO   up, up and down, down over one or two octaves, at the tempo's SCALE; it runs while two or more keys are
  *              held (one key plays as it is), its gate stays open between steps, as the SH-101's
@@ -35,8 +35,8 @@ public:
 
     void noteOn(int note, float velocity01 = 1.0f, int channel = 1);
     void noteOff(int note, int channel = 1);
-    void bend(float v);                              /* -1..1: the C1 ribbon, the pitch wheel */
-    void modWheel(float v);                          /* 0..1: the C2 ribbon, the mod wheel */
+    void bend(float v);                              /* -1..1: the pitch wheel */
+    void modWheel(float v);                          /* 0..1: the mod wheel */
     void sustain(bool on);
     void channelPressure(float v01);
     void polyAftertouch(int note, float v01);

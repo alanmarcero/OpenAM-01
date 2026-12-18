@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (FAKE5), AM-01 changes Alan Marcero */
 /* The editor: the SH-01A's own face on a rack front between two ears, drawn at 2000 x 714 and scaled to the window
- * (drag the corner). As on the unit: the ribbons at the left, the synth panel across the top (LFO, VCO, SOURCE MIXER,
- * VCF, VCA, ENV), and under it WAVE FORM, BENDER, TRANSPOSE, PORTAMENTO, MENU, the display (here a backlit LCD), VALUE,
- * the name and TUNE. OpenAM-01's own controls sit with them in the same style: the ASSIGN cell after ENV's, and under
+ * (drag the corner). The synth panel runs across the top (LFO, VCO, SOURCE MIXER, VCF, VCA, ENV), and under it
+ * WAVE FORM, BENDER, TRANSPOSE, PORTAMENTO, MENU, the display (here a backlit LCD), VALUE, the name and TUNE.
+ * OpenAM-01's own controls sit with them in the same style: the ASSIGN cell after ENV's, and under
  * the display PREV and NEXT, the patch keys 1-8 over the function keys (1 over LOAD, as on the unit), BANK - and +,
  * WRITE, IMPORT, 2 OCT, SCALE, TEMPO and VOLUME.
  *
@@ -91,7 +91,7 @@ private:
     std::vector<Icon> icons;
     std::vector<Stroke> rules, lines;
     std::vector<Dial> dials;
-    std::vector<juce::Rectangle<float>> slots, ribbons;
+    std::vector<juce::Rectangle<float>> slots;
     juce::Rectangle<float> logo;
     juce::Image background, litFrame_, bloomSrc_, bloomTmp_;
     float backgroundScale = 0.0f;

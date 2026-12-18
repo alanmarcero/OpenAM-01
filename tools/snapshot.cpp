@@ -243,14 +243,13 @@ int main(int argc, char **argv)
             proc.setValue(am::P_CHORD2, 1);
             proc.lfoNow = 1.0f;                  /* (the LFO's top; no block runs after this) */
             panel->touch(am::P_VCF_FREQ);
-            int ribbons = 0;                     /* (C2 held at 70%, its pipe lit) */
-            for (auto *k : panel->getChildren())
-                if (juce::String(typeid(*k).name()).contains("Ribbon") && ++ribbons == 2) {
-                    const juce::Point<float> at((float)k->getWidth() * 0.5f, (float)k->getHeight() * 0.3f);
-                    const auto now = juce::Time::getCurrentTime();
-                    k->mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), at, {}, 0.0f, 0, 0, 0, 0, k, k, now, at, now, 1,
-                                                  false));
-                }
+            if (auto *mw = panel->findChildWithID("wheel:mod")) {
+                const auto now = juce::Time::getCurrentTime();
+                const auto at = mw->getLocalBounds().getCentre().toFloat();
+                auto src = juce::Desktop::getInstance().getMainMouseSource();
+                mw->mouseDown(juce::MouseEvent(src, at, {}, 0.0f, 0, 0, 0, 0, mw, mw, now, at, now, 1, false));
+                mw->mouseDrag(juce::MouseEvent(src, at.translated(0.0f, -70.0f), {}, 0.0f, 0, 0, 0, 0, mw, mw, now, at, now, 1, true));
+            }
             for (const int n : {48, 52, 55, 60})
                 proc.keyboardState.noteOn(1, n, 0.85f);
         }
@@ -315,6 +314,8 @@ int main(int argc, char **argv)
                 const auto pwMid = pw->getLocalBounds().getCentre().toFloat();
                 pw->mouseDown(juce::MouseEvent(src, pwMid, left, 0.0f, 0, 0, 0, 0, pw, pw, t, pwMid, t, 1, false));
                 pw->mouseDrag(juce::MouseEvent(src, pwMid.translated(0.0f, -50.0f), left, 0.0f, 0, 0, 0, 0, pw, pw, t, pwMid, t, 1, true));
+                proc.pitchBendNow.store(0.0f);
+                block({});
                 const float bent = proc.pitchBendNow.load();
                 pw->mouseUp(juce::MouseEvent(src, pwMid.translated(0.0f, -50.0f), left, 0.0f, 0, 0, 0, 0, pw, pw, t, pwMid, t, 1, false));
                 check(bent > 0.25f && std::abs(proc.pitchBendNow.load()) < 0.01f,
@@ -323,6 +324,8 @@ int main(int argc, char **argv)
                 const auto mwMid = mw->getLocalBounds().getCentre().toFloat();
                 mw->mouseDown(juce::MouseEvent(src, mwMid, left, 0.0f, 0, 0, 0, 0, mw, mw, t, mwMid, t, 1, false));
                 mw->mouseDrag(juce::MouseEvent(src, mwMid.translated(0.0f, -60.0f), left, 0.0f, 0, 0, 0, 0, mw, mw, t, mwMid, t, 1, true));
+                proc.modWheelNow.store(0.0f);
+                block({});
                 mw->mouseUp(juce::MouseEvent(src, mwMid.translated(0.0f, -60.0f), left, 0.0f, 0, 0, 0, 0, mw, mw, t, mwMid, t, 1, false));
                 const float modHeld = proc.modWheelNow.load();
                 mw->mouseDoubleClick(juce::MouseEvent(src, mwMid, left, 0.0f, 0, 0, 0, 0, mw, mw, t, mwMid, t, 2, false));

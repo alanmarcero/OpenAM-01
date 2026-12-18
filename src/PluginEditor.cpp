@@ -12,13 +12,15 @@ using Panel = Am01Panel;
 
 namespace
 {
-/* the grid: x, y in the SH-01A's slider pitch P, from the LFO cell's left rule and the title band's top rule */
-constexpr float P = 55.0f, X0 = 450.0f, Y0 = 26.0f;
-constexpr float gx(float x) { return X0 + x * P; }
+/* the grid: x, y in the SH-01A's slider pitch P, from the LFO cell's left rule and the title band's top rule.
+ * The pitch and mod ribbons used to occupy the left margin. The field now starts there and spreads to the right ear. */
+constexpr float P = 55.0f, Y0 = 26.0f, EAR = 60.0f;
+constexpr float X0 = 98.0f;
+constexpr float X_SCALE = (2000.0f - EAR - X0) / (2000.0f - EAR - 450.0f);
+constexpr float gx(float x) { return X0 + x * P * X_SCALE; }
 constexpr float gy(float y) { return Y0 + y * P; }
 constexpr float KEY_W = 0.73f * P, KEY_H = 0.34f * P, LED_W = 0.41f * P, LED_H = 0.17f * P, LED_UP = 0.69f * P;
 constexpr float KEY_BELOW = 0.3f * P;                  /* how far a key's place reaches under its centre */
-constexpr float EAR = 60.0f;                           /* a rack ear's width */
 constexpr float UPPER_H = 714.0f;
 const juce::Rectangle<float> PITCH_SLOT{184.0f, 782.0f, 58.0f, 174.0f}, MOD_SLOT{328.0f, 782.0f, 58.0f, 174.0f};
 const juce::Rectangle<float> KB_WELL{516.0f, 732.0f, 1384.0f, 266.0f};
@@ -445,54 +447,6 @@ private:
     bool down = false;
     int dragged = 0;
     float startY = 0.0f;
-};
-
-/* ------------------------------------------------------------------------------ a ribbon --- */
-/* C1: the pitch bend, back to the middle when let go; C2: the modulation, back to nothing. Both go to the engine as
- * a keyboard's would (the pitch wheel, controller 1). */
-class Ribbon : public juce::Component, public Panel::Live, public EmissivePainter
-{
-public:
-    Ribbon(Panel &pn, bool pitch) : panel(pn), isPitch(pitch) {}
-    void paintEmissive(juce::Graphics &g) const override { drawRibbon(g, getLocalBounds().toFloat(), value, touched, true); }
-    void paint(juce::Graphics &g) override { drawRibbon(g, getLocalBounds().toFloat(), value, touched); }
-    void poll() override {}
-    void mouseDown(const juce::MouseEvent &e) override
-    {
-        touched = true;
-        mouseDrag(e);
-    }
-    void mouseDrag(const juce::MouseEvent &e) override
-    {
-        value = juce::jlimit(0.0f, 1.0f, 1.0f - (e.position.y - 3.0f) / juce::jmax(1.0f, (float)getHeight() - 6.0f));
-        send();
-        if (auto *p = getParentComponent())
-            p->repaint();
-    }
-    void mouseUp(const juce::MouseEvent &) override
-    {
-        touched = false;
-        value = isPitch ? 0.5f : 0.0f;
-        send();
-        if (auto *p = getParentComponent())
-            p->repaint();
-    }
-
-private:
-    void send()
-    {
-        auto m = isPitch ? juce::MidiMessage::pitchWheel(1, juce::jlimit(0, 16383, (int)std::lround(value * 16383.0f)))
-                         : juce::MidiMessage::controllerEvent(1, 1, juce::jlimit(0, 127, (int)std::lround(value * 127.0f)));
-        if (isPitch)
-            panel.proc.pitchBendNow.store((float)(m.getPitchWheelValue() - 8192) / 8192.0f, std::memory_order_relaxed);
-        if (!isPitch)
-            panel.proc.modWheelNow.store((float)m.getControllerValue() / 127.0f, std::memory_order_relaxed);
-        m.setTimeStamp(juce::Time::getMillisecondCounterHiRes() * 0.001);
-        panel.proc.uiMidi.addMessageToQueue(m);
-    }
-    Panel &panel;
-    bool isPitch, touched = false;
-    float value = isPitch ? 0.5f : 0.0f;
 };
 
 /* SH-101 inspired pitch-bend (orange stripe, spring-return) and modulation (green stripe) wheels. */
@@ -1248,10 +1202,10 @@ void Panel::fader(int p, float x, juce::Colour stripe, const juce::String &label
     const bool bender = stripe.isTransparent();
     const float top = bender ? 6.15f : 2.62f, bottom = bender ? 7.1f : 4.53f, capW = bender ? 0.34f : 0.5f, capL = bender ? 0.46f : 1.14f;
     const float slotW = bender ? 0.25f : 0.46f;
-    slots.push_back(juce::Rectangle<float>::leftTopRightBottom(gx(x - slotW * 0.5f), gy(bender ? 5.98f : 2.22f), gx(x + slotW * 0.5f),
-                                                               gy(bender ? 7.27f : 4.93f)));
-    auto place = juce::Rectangle<float>::leftTopRightBottom(gx(x - 0.45f), gy(top - capL * 0.5f - 0.1f), gx(x + 0.45f), gy(bottom + capL * 0.5f + 0.35f))
-                     .toNearestInt();
+    const float slotTop = gy(bender ? 5.98f : 2.22f), slotBot = gy(bender ? 7.27f : 4.93f);
+    slots.push_back(juce::Rectangle<float>(slotW * P, slotBot - slotTop).withCentre({gx(x), (slotTop + slotBot) * 0.5f}));
+    const float placeTop = gy(top - capL * 0.5f - 0.1f), placeBot = gy(bottom + capL * 0.5f + 0.35f);
+    auto place = juce::Rectangle<float>(0.9f * P, placeBot - placeTop).withCentre({gx(x), (placeTop + placeBot) * 0.5f}).toNearestInt();
     auto travel = juce::Rectangle<float>(capW * P, (bottom - top) * P).withCentre({gx(x), gy((top + bottom) * 0.5f)});
     add<Fader>(*this, p, travel.translated((float)-place.getX(), (float)-place.getY()), stripe)->setBounds(place);
     if (icon >= 0)
@@ -1375,16 +1329,8 @@ void Panel::build()
     auto icon = [this](int shape, float x, float y, float w, float h) {
         icons.push_back({juce::Rectangle<float>(w * P, h * P).withCentre({gx(x), gy(y)}), shape});
     };
-    const float edge = ((float)W - EAR - X0) / P;     /* the face's right edge */
+    const float edge = ((float)W - EAR - X0) / (P * X_SCALE);   /* the face's right edge */
     const float keyHalf = KEY_W * 0.5f / P;
-
-    /* ---- the ribbons: C1 bends the pitch (its middle marked), C2 modulates; centred on the upper face's depth ---- */
-    for (int i = 0; i < 2; i++) {
-        auto frame = juce::Rectangle<float>::leftTopRightBottom(gx(i ? -3.55f : -6.4f), gy(0.3f), gx(i ? -1.25f : -4.1f), UPPER_H - gy(0.3f));
-        ribbons.push_back(frame);
-        add<Ribbon>(*this, i == 0)->setBounds(frame.toNearestInt());
-        text(i ? "MOD" : "PITCH", i ? -2.4f : -5.25f, (0.3f - Y0 / P) * 0.5f, LABEL, 2.0f);
-    }
 
     /* ---- the ruled cells: the title band, the sections (VCA's body half its title's width), the unit's narrow last
      * cell, ASSIGN, WAVE FORM's box ---- */
@@ -1538,7 +1484,9 @@ void Panel::build()
     auto *menuKey = static_cast<Key *>(key(7.25f, 6.535f, "MENU", {}, [this] { return menuOpen; }));
     menuKey->onPress = [this, menuKey] { setupMenu(menuKey->getScreenBounds()); };
     lcd = add<Lcd>(*this);
-    lcd->setBounds(juce::Rectangle<float>::leftTopRightBottom(gx(8.6f), gy(5.675f), gx(16.3f), gy(7.235f)).toNearestInt());
+    lcd->setBounds(juce::Rectangle<float>((16.3f - 8.6f) * P, (7.235f - 5.675f) * P)
+                       .withCentre({gx(12.45f), gy((5.675f + 7.235f) * 0.5f)})
+                       .toNearestInt());
     add<Knob>(*this, [this](int d) { stepPatch(d); })
         ->setBounds(juce::Rectangle<float>(1.84f * P, 1.84f * P).withCentre({gx(17.22f), gy(6.445f)}).toNearestInt());
     text("VALUE", 17.22f, 7.255f);
@@ -1654,8 +1602,6 @@ void Panel::paintBackground(juce::Graphics &g, float sc)
     drawKeyboardDeck(g, {EAR, UPPER_H, (float)W - 2.0f * EAR, (float)H - UPPER_H}, PITCH_SLOT, MOD_SLOT, KB_WELL, sc);
     drawRackEar(g, {0.0f, 0.0f, EAR, (float)H}, sc);
     drawRackEar(g, {(float)W - EAR, 0.0f, EAR, (float)H}, sc);
-    for (size_t i = 0; i < ribbons.size(); i++)
-        drawRibbonFrame(g, ribbons[i], i == 0);
     drawLcdWindow(g, lcd->getBounds().toFloat());
     for (auto &r : rules)
         drawRule(g, r.l, r.w, col::panel.withMultipliedBrightness(0.8f));
