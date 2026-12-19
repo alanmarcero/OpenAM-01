@@ -1375,6 +1375,26 @@ int main(int argc, char **argv)
             const double relDb = 20.0 * std::log10((spur + 1e-18) / (fund + 1e-18));
             CHECK(relDb < -60.0, "ORIG LFO wave=%d spur@5.28Hz=%.1f dB (want <-60)", wave, relDb);
         }
+
+        // AM01-10: a QUALITY change during a note must not click. The 4x stage holds old samples from its last use.
+        {
+            Engine e;
+            e.prepare(44100.0);
+            e.setQualityOverride(4);
+            e.setPatch(patchWith({{P_MIX_SAW, 255}, {P_MIX_PULSE, 0}, {P_MIX_SUB, 0}, {P_VCF_FREQ, 110},
+                                  {P_VCF_RES, 0}, {P_ENV_S, 255}}));
+            e.noteOn(48);
+            play(e, 44100.0f, 0.5f);
+            e.setQualityOverride(2);
+            const auto before = renderBuf(e, 44100.0f, 0.25f);
+            e.setQualityOverride(4);
+            const auto after = renderBuf(e, 44100.0f, 0.01f);
+            float sw = 0.0f;
+            for (int i = 2; i < (int)after.size(); i++)
+                sw = std::max(sw, std::fabs(after[i] - 2.0f * after[i - 1] + after[i - 2]));
+            const float rms = rmsSlice(before, 0, (int)before.size());
+            CHECK(sw < 0.05f * rms, "QUALITY 2x->4x mid-note: 2nd-difference peak %.2e vs signal rms %.2e", sw, rms);
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
