@@ -1424,20 +1424,30 @@ int main(int argc, char **argv)
             CHECK(relDb < -50.0, "%s 200<->201 every 64 samples: sideband %.1f dB (want <-50)", PARAMS[prm].name, relDb);
         }
 
-        // AM01-12: a host-synced arpeggio must step at the same samples for any host block size.
+        // AM01-12: a host-synced arpeggio or sequence must step at the same samples for any host block size.
         {
-            auto arp = [](int block) {
+            auto run = [](int block, bool seq) {
                 Engine e;
                 e.prepare(48000.0);
                 e.setPatch(patchWith({{P_ENV_A, 0}, {P_ENV_D, 40}, {P_ENV_S, 100}}));
-                e.setParam(P_ARP, ARP_UP);
+                if (seq) {
+                    e.seqLoad(true);
+                    for (int n : {48, 55, 52, 60}) {
+                        e.noteOn(n);
+                        e.noteOff(n);
+                    }
+                    e.seqLoad(false);
+                    e.setParam(P_SEQ_PLAY, 1);
+                } else {
+                    e.setParam(P_ARP, ARP_UP);
+                }
                 std::vector<float> L(48000 * 2), R(L.size());
                 double ppq = 3.37;
                 for (int d = 0; d < (int)L.size(); d += block) {
                     const int k = std::min(block, (int)L.size() - d);
                     e.beginRenderBlock();
                     e.host(true, ppq, 123.0, true);
-                    if (d == 0)
+                    if (d == 0 && !seq)
                         for (int n : {48, 52, 55})
                             e.noteOn(n);
                     e.render(L.data() + d, R.data() + d, k);
@@ -1445,11 +1455,13 @@ int main(int argc, char **argv)
                 }
                 return L;
             };
-            const auto ref = arp(64), odd = arp(7);
-            float diff = 0.0f;
-            for (size_t i = 0; i < ref.size(); i++)
-                diff = std::max(diff, std::fabs(ref[i] - odd[i]));
-            CHECK(diff < 1e-4f, "host-synced arp, blocks of 7 vs 64: max |diff| %.3e", diff);
+            for (const bool seq : {false, true}) {
+                const auto ref = run(64, seq), odd = run(7, seq);
+                float diff = 0.0f;
+                for (size_t i = 0; i < ref.size(); i++)
+                    diff = std::max(diff, std::fabs(ref[i] - odd[i]));
+                CHECK(diff < 1e-4f, "host-synced %s, blocks of 7 vs 64: max |diff| %.3e", seq ? "sequence" : "arp", diff);
+            }
         }
 
         // AM01-13: a master gain change must take the same time at any host block size. L == R is the mono case.
