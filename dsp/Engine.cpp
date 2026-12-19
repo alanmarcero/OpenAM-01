@@ -1397,7 +1397,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
             vca *= f * f * (3.0f - 2.0f * f);
         }
         /* shared global SH-01A noise sample + tiny per-voice hiss so self-oscillating VCF voices start independently */
-        const float nzSample = cur[SM_GN] * nzBuf[s] + 2e-5f * rndF(v.seed);
+        const float hiss = 2e-5f * rndF(v.seed);
         float oct = cur[SM_CUT] + envOct * envOut;
         /* probe_21b verified: SH-01A VCF ceiling ~20.9 kHz (oct 12.50) prevents phantom 19 kHz self-osc while matching open Res=0 air */
         const float hz = vcfCutHz(oct, wmax);
@@ -1451,7 +1451,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
             v.ph = p;
             pw0 = pw1;
             float naive = gS * (1.0f - 2.0f * p) + gP * (p < pw1 ? 1.0f : -1.0f) + gB * v.sub;
-            float x = v.ring.out(naive) + nzSample;
+            float x = v.ring.out(naive) + cur[SM_GN] * nzBuf[s * os + q] + hiss;
             yos[q] = f4(x, G, G2, G3, G4, inv1pg, fourK, invLin) * makeup;
         }
         float y;
@@ -1504,7 +1504,9 @@ void Engine::chunk()
      * matches hardware VARIATION/ORIGINAL HF rolloff (probe_23) while staying strictly sample-rate invariant (44.1..192 kHz)
      * with zero ultrasonic softKnee compression. */
     const bool variation = P[P_NOISE_MODE] != 0;
-    const int osNz = sr < 80000.0f ? 2 : 1;
+    // Each oversampled VCF step gets a new noise value. A held value dulls the top end.
+    const int os = effectiveOs();
+    const int osNz = std::max(os, sr < 80000.0f ? 2 : 1);
     const float fsNz = sr * (float)osNz;
     const float nzGain = std::sqrt(fsNz / 44100.0f);
     const float g1 = tanW(minf(PI * 14200.0f / fsNz, 1.35f)), G1 = g1 / (1.0f + g1);
@@ -1529,8 +1531,8 @@ void Engine::chunk()
             } else {
                 nz *= 1.15f;
             }
+            nzBuf[(s * osNz + q) * os / osNz] = nz;
         }
-        nzBuf[s] = nz;
     }
     nzLp1 = flushDn(nzLp1);
     nzIc1 = flushDn(nzIc1);

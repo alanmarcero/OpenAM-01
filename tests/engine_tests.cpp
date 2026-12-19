@@ -1248,6 +1248,45 @@ int main(int argc, char **argv)
                 }
             }
         }
+
+        // AM01-06: the noise top end at 44.1 kHz HIGH must match 96 kHz within 0.5 dB.
+        {
+            auto noise15kDb = [](float sr) {
+                Engine e;
+                e.prepare(sr);
+                e.setQualityOverride(4);
+                e.setPatch(patchWith({{P_MIX_SAW, 0}, {P_MIX_PULSE, 0}, {P_MIX_SUB, 0}, {P_MIX_NOISE, 255},
+                                      {P_NOISE_MODE, 1}, {P_VCF_FREQ, 255}, {P_VCF_KYBD, 0}, {P_VCF_RES, 0},
+                                      {P_VCF_ENV, 0}, {P_ENV_S, 255}, {P_VCA_MODE, VM_GATE}}));
+                e.noteOn(60);
+                const auto b = renderBuf(e, sr, 4.0f);
+                const int N = 2048;
+                std::vector<double> w(N);
+                for (int i = 0; i < N; i++)
+                    w[i] = 0.5 - 0.5 * std::cos(6.283185307179586 * i / N);
+                auto bandPower = [&](float f0, float f1) {
+                    double sum = 0.0;
+                    int bins = 0;
+                    for (int off = (int)(0.3f * sr); off + N <= (int)b.size(); off += N / 2) {
+                        for (int k = (int)(f0 * N / sr); k <= (int)(f1 * N / sr); k++, bins++) {
+                            const double c = 2.0 * std::cos(6.283185307179586 * k / N);
+                            double s1 = 0.0, s2 = 0.0;
+                            for (int i = 0; i < N; i++) {
+                                const double s0 = w[i] * b[off + i] + c * s1 - s2;
+                                s2 = s1;
+                                s1 = s0;
+                            }
+                            sum += s1 * s1 + s2 * s2 - c * s1 * s2;
+                        }
+                    }
+                    return sum / bins;
+                };
+                return 10.0 * std::log10(bandPower(14500.0f, 15500.0f) / bandPower(1000.0f, 3000.0f));
+            };
+            const double at96 = noise15kDb(96000.0f), at44 = noise15kDb(44100.0f);
+            CHECK(std::fabs(at44 - at96) < 0.5, "noise 15 kHz rel 1-3 kHz: 44.1 kHz HIGH %.2f dB, 96 kHz %.2f dB", at44,
+                  at96);
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
