@@ -1395,6 +1395,28 @@ int main(int argc, char **argv)
             const float rms = rmsSlice(before, 0, (int)before.size());
             CHECK(sw < 0.05f * rms, "QUALITY 2x->4x mid-note: 2nd-difference peak %.2e vs signal rms %.2e", sw, rms);
         }
+
+        // AM01-11: one-step VCF ENV automation must not zipper. A FREQ step of the same size gives -58 dB.
+        {
+            Engine e;
+            e.prepare(44100.0);
+            e.setVintageDriftScale(0.0f);
+            e.setPatch(patchWith({{P_MIX_SAW, 0}, {P_MIX_PULSE, 0}, {P_MIX_SUB, 0}, {P_MIX_NOISE, 0}, {P_VCF_RES, 255},
+                                  {P_VCF_KYBD, 0}, {P_VCF_FREQ, 60}, {P_VCF_ENV, 200}, {P_ENV_A, 0}, {P_ENV_S, 255},
+                                  {P_VCA_MODE, VM_GATE}}));
+            e.noteOn(60);
+            play(e, 44100.0f, 3.0f);
+            std::vector<float> buf, L(64), R(64);
+            for (int b = 0; b < 1024; b++) {
+                e.setParam(P_VCF_ENV, 200 + (b & 1));
+                e.render(L.data(), R.data(), 64);
+                buf.insert(buf.end(), L.begin(), L.end());
+            }
+            const double f0 = peakHzOf(buf, 0, (int)buf.size(), 44100.0f);
+            const double sb = std::max(dftAt(buf, 44100.0f, f0 + 344.53), dftAt(buf, 44100.0f, f0 - 344.53));
+            const double relDb = 20.0 * std::log10(sb / dftAt(buf, 44100.0f, f0));
+            CHECK(relDb < -50.0, "VCF ENV 200<->201 every 64 samples: sideband %.1f dB (want <-50)", relDb);
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);

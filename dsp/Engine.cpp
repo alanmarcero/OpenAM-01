@@ -270,6 +270,7 @@ void Engine::prepare(double sampleRate)
     lfoWrapped = false;
     lfoPrevHigh = true;
     vcfCutS = unit(P[P_VCF_FREQ]);
+    vcfEnvS = unit(P[P_VCF_ENV]);
     hasLastPitch = false;
     gpos = CH;
     midiOutCount = 0;
@@ -283,6 +284,7 @@ void Engine::setPatch(const Program &p)
         P[i] = (int16_t)clampf((float)p.p[i], (float)PARAMS[i].lo, (float)PARAMS[i].hi);
     P[P_VCF_HPF] = 0;
     vcfCutS = unit(P[P_VCF_FREQ]);
+    vcfEnvS = unit(P[P_VCF_ENV]);
     if (assign)
         allOff();
 }
@@ -341,6 +343,10 @@ void Engine::setParam(int p, int v)
     case P_VCF_FREQ:
         if (voicesSounding() == 0)
             vcfCutS = unit(P[P_VCF_FREQ]);
+        break;
+    case P_VCF_ENV:
+        if (voicesSounding() == 0)
+            vcfEnvS = unit(P[P_VCF_ENV]);
         break;
     case P_HOLD:
         if (!P[p] && !susOn)
@@ -895,6 +901,7 @@ void Engine::panic()
     std::memset(mpeChSlide, 0, sizeof mpeChSlide);
     std::memset(mpeChPress, 0, sizeof mpeChPress);
     vcfCutS = unit(P[P_VCF_FREQ]);
+    vcfEnvS = unit(P[P_VCF_ENV]);
     susOn = false;
     loading = false;
     hasLastPitch = false;
@@ -1197,7 +1204,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         pwTgt = clampf(0.4950f - 0.4570f * pwAmt * (v.env + v.envOvs), 0.030f, 0.495f);
     /* the VCF: hardware-calibrated SH-01A curve (probes 02, 19: 4.084 Hz * 2^(11.641*x) with 96 kHz ACB warping, KYBD C2=36) */
     const float oct0 = vcfBaseOct(v);
-    const float ve = unit(P[P_VCF_ENV]);
+    const float ve = vcfEnvS;
     const float envOct = ve * (1.8024f + ve * (3.4965f + ve * (-1.1672f + ve * 3.5548f)));
     float tgt[NSM];
     tgt[SM_INC] = minf(hzOf(semis) * isr, 0.45f);
@@ -1488,6 +1495,8 @@ void Engine::chunk()
     bendS = flushDn(bendS + (bendV - bendS) * kc);   /* (fast zipper-free pitch bend / mod wheel smoothing: 1.5 ms) */
     modS = flushDn(modS + (modV - modS) * kc);
     vcfCutS = flushDn(vcfCutS + (unit(P[P_VCF_FREQ]) - vcfCutS) * kcCut);
+    // Slew ENV depth like FREQ. Without it, automation steps zipper.
+    vcfEnvS = flushDn(vcfEnvS + (unit(P[P_VCF_ENV]) - vcfEnvS) * kcCut);
     clockChunk();
     lfoChunk();
     /* single shared SH-01A noise generator across all voices: 3-pole TPT bandlimit (~14.2/16.0 kHz) running at >= 88.2 kHz
