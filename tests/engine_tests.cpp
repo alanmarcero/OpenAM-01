@@ -1509,6 +1509,26 @@ int main(int argc, char **argv)
                 diff = std::max(diff, std::fabs(drop[i] - same[i]));
             CHECK(diff < 1e-4f, "a note after panic() and a drop to 1x: max |diff| %.2e from one without the drop", diff);
         }
+
+        // AM01-15: keys let go while the sequence plays must not go on in the arpeggio after SEQ PLAY goes off.
+        for (int assign : {AS_MONO, AS_POLY}) {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_ASSIGN, assign}}));
+            e.setParam(P_ARP, ARP_UP);
+            e.noteOn(55);
+            e.noteOn(50);
+            play(e, 44100.0f, 0.2f);
+            e.setParam(P_SEQ_PLAY, 1);
+            e.noteOff(55);
+            e.noteOff(50);
+            e.setParam(P_SEQ_PLAY, 0);
+            play(e, 44100.0f, 3.0f);
+            const Stats s = play(e, 44100.0f, 0.1f);
+            CHECK(e.voicesSounding() == 0 && s.peak < 1e-4f,
+                  "assign %d, ARP, keys up while the sequence plays, then SEQ PLAY off: %d voices, peak %.3g", assign,
+                  e.voicesSounding(), s.peak);
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);

@@ -346,6 +346,10 @@ void Engine::setParam(int p, int v)
                 stepHigh = true;
                 seqStepNext();
             }
+        } else if (arpRunning) {
+            // Keys skip the arpeggio while the sequence plays. Without this, it plays keys already let go.
+            arpRebuild();
+            arpRunning = arpN > 0;
         }
         break;
     case P_VCF_FREQ:
