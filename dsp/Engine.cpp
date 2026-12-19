@@ -318,14 +318,7 @@ void Engine::setParam(int p, int v)
                         release(v);
             if (!P[P_SEQ_PLAY] && nKeys >= 2) {
                 arpRebuild();
-                arpRunning = true;
-                arpI = -1;
-                if (!(hostSync && hostPlaying)) {
-                    pos = 0.0;
-                    stepIdx = 0;
-                    stepHigh = true;
-                }
-                arpStep();
+                startArp();
             } else if (!P[P_SEQ_PLAY] && nKeys == 1) {
                 arpRebuild();
                 lineTo(keys[0]);
@@ -501,14 +494,7 @@ void Engine::keyDown(int note)
         }
         arpRebuild();
         if (!arpRunning && arpN >= 2) {          /* two keys or more: the arpeggio, from now */
-            arpRunning = true;
-            arpI = -1;
-            if (!(hostSync && hostPlaying)) {
-                pos = 0.0;
-                stepIdx = 0;
-                stepHigh = true;
-            }
-            arpStep();
+            startArp();
         } else if (!arpRunning)
             lineTo(note);                        /* one key: played as it is */
         return;
@@ -953,6 +939,20 @@ void Engine::arpRebuild()
     for (int i = 0; i < nKeys; i++)
         arpNotes[i] = keys[i];
     std::sort(arpNotes, arpNotes + arpN);
+}
+
+void Engine::startArp()
+{
+    arpRunning = true;
+    arpI = -1;
+    const bool followHost = hostSync && hostPlaying;
+    if (!followHost)
+        pos = 0.0;
+    /* Use the key's timestamp to pick the nearest step even inside a partial 16-sample chunk. */
+    const double start = followHost ? hostPpq + blockRenderPos * hostBpm / (60.0 * sr) : 0.0;
+    stepIdx = (long)std::floor(start * STEPS_PER_BEAT[P[P_ARP_SCALE]] + 0.5);
+    stepHigh = true;
+    arpStep();
 }
 
 void Engine::arpStep()
