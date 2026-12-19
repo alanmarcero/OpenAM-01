@@ -135,7 +135,7 @@ private:
     uint32_t ageN = 0, lfoSeed = 0x9E3779B9u, nzSeed = 0xA341316Cu;
     float nzPinkA = 0.0f, nzPinkB = 0.0f, nzLp1 = 0.0f, nzIc1 = 0.0f, nzIc2 = 0.0f;
     float nzBuf[CH * 4] = {};
-    float bendV = 0.0f, modV = 0.0f, bendS = 0.0f, modS = 0.0f, vcfCutS = 0.0f;
+    float bendV = 0.0f, modV = 0.0f, bendS = 0.0f, modS = 0.0f, vcfCutS = 0.0f, vcfEnvS = 0.0f;
     bool susOn = false, ktArmed = false;
     int keyTrans = 0;
     bool hostPlaying = false, hostSync = true;
