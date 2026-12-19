@@ -215,6 +215,54 @@ int main(int argc, char **argv)
         ext.rt.voiceSpread = 0.0f;
         proc.applyExtendedSettings(ext);
     }
+    {
+        // Every note let go must end, at any host block size and event offset. Each event: its sample, the message.
+        std::vector<std::pair<int, juce::MidiMessage>> ev = {
+            {0, juce::MidiMessage::noteOn(1, 60, (juce::uint8)100)},
+            {100, juce::MidiMessage::noteOn(1, 60, (juce::uint8)100)},
+            {2000, juce::MidiMessage::noteOff(1, 60)},
+            {2100, juce::MidiMessage::noteOff(1, 60)},
+            {7000, juce::MidiMessage::noteOff(1, 62)},
+            {7000, juce::MidiMessage::noteOn(1, 62, (juce::uint8)100)},
+            {9000, juce::MidiMessage::noteOff(1, 62, (juce::uint8)64)},
+            {10000, juce::MidiMessage::noteOn(1, 64, (juce::uint8)100)},
+            {10000, juce::MidiMessage::noteOff(1, 64)},
+            {14000, juce::MidiMessage::controllerEvent(1, 64, 127)},
+            {14100, juce::MidiMessage::noteOn(1, 67, (juce::uint8)100)},
+            {15000, juce::MidiMessage::noteOff(1, 67)},
+            {15100, juce::MidiMessage::noteOn(1, 67, (juce::uint8)100)},
+            {16000, juce::MidiMessage::noteOff(1, 67)},
+            {17000, juce::MidiMessage::controllerEvent(1, 64, 0)},
+        };
+        for (int n = 48; n < 58; n++) {
+            ev.push_back({3000, juce::MidiMessage::noteOn(1, n, (juce::uint8)100)});
+            ev.push_back({6000, juce::MidiMessage::noteOn(1, n, (juce::uint8)0)});
+        }
+        std::stable_sort(ev.begin(), ev.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+        proc.prepareToPlay(48000.0, 4096);
+        for (int p : {0, 40})
+            for (int bs : {1, 7, 64, 512, 4096}) {
+                proc.setCurrentProgram(p);
+                juce::AudioBuffer<float> b(2, bs);
+                const int total = 48000 * 4;
+                size_t i = 0;
+                float loud = 0.0f, peak = 0.0f;
+                for (int t = 0; t < total; t += bs) {
+                    juce::MidiBuffer m;
+                    for (; i < ev.size() && ev[i].first < t + bs; i++)
+                        m.addEvent(ev[i].second, ev[i].first - t);
+                    b.clear();
+                    proc.processBlock(b, m);
+                    float &to = t < total - 4800 ? loud : peak;
+                    to = juce::jmax(to, b.getMagnitude(0, bs));
+                }
+                char what[96];
+                std::snprintf(what, sizeof what, "program %d, %d-sample blocks: the notes play (%.2g) and end (%.2g)", p,
+                              bs, loud, peak);
+                check(loud > 0.01f && peak < 1e-4f && proc.voicesNow.load() == 0, what);
+            }
+        proc.prepareToPlay(48000.0, 512);
+    }
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
     if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get()))
         ed->setSize((int)std::lround(Am01Panel::W * scale), amEd->totalHeightForScale(scale));
