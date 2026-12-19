@@ -1529,6 +1529,24 @@ int main(int argc, char **argv)
                   "assign %d, ARP, keys up while the sequence plays, then SEQ PLAY off: %d voices, peak %.3g", assign,
                   e.voicesSounding(), s.peak);
         }
+
+        // AM01-16: a POLY key struck while the sequence plays must stop at its note-off after SEQ PLAY goes off.
+        {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_ASSIGN, AS_POLY}}));
+            e.setParam(P_ARP, ARP_UP);
+            e.setParam(P_SEQ_PLAY, 1);
+            e.noteOn(53);
+            play(e, 44100.0f, 0.2f);
+            e.setParam(P_SEQ_PLAY, 0);
+            e.noteOff(53);
+            play(e, 44100.0f, 3.0f);
+            const Stats s = play(e, 44100.0f, 0.1f);
+            CHECK(e.voicesSounding() == 0 && s.peak < 1e-4f,
+                  "POLY, ARP, a key struck while the sequence plays, up after SEQ PLAY off: %d voices, peak %.3g",
+                  e.voicesSounding(), s.peak);
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
