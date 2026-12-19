@@ -1171,9 +1171,7 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
     const float gain = vol * vol * 2.0f * ccVolScale_ * ccExprScale_;
     if (lastGain < 0.0f)
         lastGain = gain;
-    for (int c = 0; c < juce::jmin(2, buffer.getNumChannels()); c++)
-        buffer.applyGainRamp(c, 0, n, lastGain, gain);
-    lastGain = gain;
+    smoothGain(L, R, n, lastGain, gain, (float)preparedRate_);
 
     const auto limMode = audioRt_.zeroLatencyMode
                              ? (audioRt_.limiterMode == static_cast<int>(suite::SafetyLimiter::Mode::Lookahead)

@@ -78,6 +78,17 @@ inline float softKnee(float x, float thresh, float span)
     float s = thresh + span * (t * (27.0f + t2) / (27.0f + 9.0f * t2));
     return x > 0.0f ? s : -s;
 }
+// The master gain. A per-sample one-pole (5 ms) takes the same time at any host block size.
+inline void smoothGain(float *L, float *R, int n, float &g, float target, float sr)
+{
+    const float k = 1.0f - std::exp(-1.0f / (0.005f * sr));
+    for (int i = 0; i < n; i++) {
+        g += (target - g) * k;
+        L[i] *= g;
+        if (R != L)
+            R[i] *= g;
+    }
+}
 inline uint32_t rndU(uint32_t &s)
 {
     s ^= s << 13;

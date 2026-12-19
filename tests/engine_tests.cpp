@@ -1448,6 +1448,29 @@ int main(int argc, char **argv)
                 diff = std::max(diff, std::fabs(ref[i] - odd[i]));
             CHECK(diff < 1e-4f, "host-synced arp, blocks of 7 vs 64: max |diff| %.3e", diff);
         }
+
+        // AM01-13: a master gain change must take the same time at any host block size. L == R is the mono case.
+        {
+            auto gainStep = [](int block) {
+                std::vector<float> x(48000, 1.0f);
+                float g = 0.2f;
+                for (int d = 0; d < (int)x.size(); d += block)
+                    smoothGain(x.data() + d, x.data() + d, std::min(block, (int)x.size() - d), g, 1.0f, 48000.0f);
+                return x;
+            };
+            const auto ref = gainStep(64);
+            for (const int block : {1, 4096}) {
+                const auto x = gainStep(block);
+                float diff = 0.0f;
+                for (size_t i = 0; i < x.size(); i++)
+                    diff = std::max(diff, std::fabs(x[i] - ref[i]));
+                CHECK(diff < 1e-6f, "master gain, blocks of %d vs 64: max |diff| %.3e", block, diff);
+            }
+            const auto t10 = std::find_if(ref.begin(), ref.end(), [](float v) { return v >= 0.28f; }) - ref.begin();
+            const auto t90 = std::find_if(ref.begin(), ref.end(), [](float v) { return v >= 0.92f; }) - ref.begin();
+            const float riseMs = (float)(t90 - t10) / 48.0f;
+            CHECK(std::fabs(riseMs - 11.0f) < 0.5f, "master gain 10-90%% rise %.2f ms (want 11.0 +- 0.5)", riseMs);
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
