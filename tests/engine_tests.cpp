@@ -1308,6 +1308,26 @@ int main(int argc, char **argv)
             CHECK(std::fabs(long60 - short15) < 1.0f, "VCA=GATE note after 60 ms gap %.2f dB vs 15 ms gap %.2f dB",
                   long60, short15);
         }
+
+        // AM01-08: EnvTrg=LFO, POLY. A key pressed again in the LFO low half must not cut its voice's release.
+        {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_ASSIGN, AS_POLY}, {P_ENV_TRIG, ET_LFO}, {P_VCA_MODE, VM_ENV}, {P_MIX_SAW, 255},
+                                  {P_VCF_FREQ, 255}, {P_LFO_RATE, 80}, {P_ENV_A, 0}, {P_ENV_D, 0}, {P_ENV_S, 255},
+                                  {P_ENV_R, 200}}));
+            e.noteOn(60);
+            play(e, 44100.0f, 0.1f);
+            e.noteOn(72);
+            play(e, 44100.0f, 0.1f);
+            e.noteOff(72);
+            play(e, 44100.0f, 0.27f);
+            const auto pre = renderBuf(e, 44100.0f, 0.03f);
+            e.noteOn(72); // 500 ms: in the LFO low half (402 to 805 ms)
+            const auto post = renderBuf(e, 44100.0f, 0.03f);
+            const float dB = 20.0f * std::log10(rmsSlice(post, 0, (int)post.size()) / rmsSlice(pre, 0, (int)pre.size()));
+            CHECK(std::fabs(dB) < 1.0f, "EnvTrg=LFO re-press in LFO low half changed the level by %+.2f dB", dB);
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);

@@ -821,8 +821,9 @@ void Engine::startVoice(Voice &v, int key, int note, float detPos, float panPos,
     }
     if (P[P_ENV_TRIG] == ET_LFO && lfoPh >= 0.5f) {
         /* Probe 37c: a voice starting during the LFO low half-cycle waits for the next rising edge */
-        v.stage = ES_IDLE;
-        v.env = v.envOvs = 0.0f;
+        // A releasing ENV keeps releasing until then. Cutting it to 0 clicks.
+        if (v.stage != ES_IDLE)
+            v.stage = ES_REL;
         return;
     }
     retrigger(v);
