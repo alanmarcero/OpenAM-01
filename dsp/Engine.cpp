@@ -1087,37 +1087,12 @@ void Engine::lfoChunk()
      * lfoTri: hardware-verified SH-01A/SH-101 triangle bus (PWM=LFO and Mod Wheel ALWAYS tap triangle, all 6 waves).
      * lfoMod: hardware-measured per-waveform scaling for VCO Mod & VCF Mod through ~75 Hz 1-pole CV bus smoother
      *         (SQUARE +-1.0, SAW/REV +-1.33, TRIANGLE ORIG [-2.20,+1.30] / ADV [-1.75,+1.75], RANDOM +-1.50). */
-    if (!P[P_LFO_MODE]) {
-        lfoPh += hz * dt;
-        lfoWrapped = lfoPh >= 1.0f;
-        if (lfoWrapped) {
-            lfoPh -= std::floor(lfoPh);
-            lfoHeld = rndF(lfoSeed);
-        }
-        const float ph = lfoPh;
-        const float tri = (float)lfoTriAt(ph);
-        float rawMod = 0.0f;
-        switch (wave) {
-        case LW_SAW: lfoOut = 2.0f * ph - 1.0f; rawMod = 1.33f * lfoOut; break;
-        case LW_REVSAW: lfoOut = 1.0f - 2.0f * ph; rawMod = 1.33f * lfoOut; break;
-        case LW_SQUARE: lfoOut = ph < 0.5f ? 1.0f : -1.0f; rawMod = lfoOut; break;
-        case LW_RANDOM: lfoOut = lfoHeld; rawMod = 1.50f * lfoHeld; break;
-        case LW_NOISE:
-            lfoOut = clampf(lfoNz * 1.6f, -1.0f, 1.0f);
-            rawMod = clampf(lfoNz * 2.1f, -1.5f, 1.5f);
-            break;
-        default: lfoOut = tri; rawMod = 1.75f * tri - 0.45f; break;
-        }
-        lfoModState = lfoMod = rawMod;
-        lfoTriState = lfoTri = tri;
-        return;
-    }
-
     /* probe_15 verified: 75 Hz CV-bus LPF applies in LfoMode=ADV (non-NOISE); integrate the piecewise-linear
      * waveform analytically through the 1-pole ODE and average over the chunk so harmonics above sr / (2 * CH)
      * do not alias back into the modulation passband. */
     const double dtd = (double)CH / (double)sr;
-    const double wc = 2.0 * 3.14159265358979323846 * 75.0;
+    // ORIG has no CV-bus LPF but still needs the chunk average. A point sample per chunk aliases.
+    const double wc = P[P_LFO_MODE] ? 2.0 * 3.14159265358979323846 * 75.0 : 1e12;
     const double dph = (double)hz * dtd;
     double ph = (double)lfoPh;
     double rem = dph;
@@ -1178,8 +1153,9 @@ void Engine::lfoChunk()
         return;
     }
     if (wave == LW_TRI) {
-        lfoModState = flushDn(1.75f * lfoTriState);
-        lfoMod = flushDn(1.75f * lfoTri);
+        const float triOff = P[P_LFO_MODE] ? 0.0f : 0.45f;
+        lfoModState = flushDn(1.75f * lfoTriState - triOff);
+        lfoMod = flushDn(1.75f * lfoTri - triOff);
         return;
     }
     lfoModState = flushDn((float)yMod);

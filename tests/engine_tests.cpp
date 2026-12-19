@@ -1328,6 +1328,32 @@ int main(int argc, char **argv)
             const float dB = 20.0f * std::log10(rmsSlice(post, 0, (int)post.size()) / rmsSlice(pre, 0, (int)pre.size()));
             CHECK(std::fabs(dB) < 1.0f, "EnvTrg=LFO re-press in LFO low half changed the level by %+.2f dB", dB);
         }
+
+        // AM01-09: ORIG LFO at 35.86 Hz. Harmonic 77 folds around the 2756 Hz chunk rate to 5.28 Hz. Keep it below
+        // -60 dB, as AM01-02 does for ADV.
+        for (const int wave : {LW_SQUARE, LW_SAW}) {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_MIX_SAW, 0}, {P_VCF_FREQ, 178}, {P_VCF_RES, 255},
+                                  {P_VCF_MOD, 1}, {P_LFO_MODE, 0}, {P_LFO_RATE, 255}, {P_LFO_WAVE, wave},
+                                  {P_VCA_MODE, VM_GATE}}));
+            e.noteOn(60);
+            play(e, 44100.0f, 0.25f);
+            const auto buf = renderBuf(e, 44100.0f, 1.0f);
+            const double fc0 = peakHzOf(buf, 0, (int)buf.size(), 44100.0f, 500.0f, 6000.0f);
+            double fc = fc0, bestM = 0.0;
+            for (double df = -6.0; df <= 6.0; df += 0.25) {
+                const double m = dftAt(buf, 44100.0f, fc0 + df);
+                if (m > bestM) {
+                    bestM = m;
+                    fc = fc0 + df;
+                }
+            }
+            const double fund = 0.5 * (dftAt(buf, 44100.0f, fc + 35.864) + dftAt(buf, 44100.0f, fc - 35.864));
+            const double spur = 0.5 * (dftAt(buf, 44100.0f, fc + 5.278) + dftAt(buf, 44100.0f, fc - 5.278));
+            const double relDb = 20.0 * std::log10((spur + 1e-18) / (fund + 1e-18));
+            CHECK(relDb < -60.0, "ORIG LFO wave=%d spur@5.28Hz=%.1f dB (want <-60)", wave, relDb);
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
