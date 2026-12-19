@@ -1084,6 +1084,150 @@ int main(int argc, char **argv)
         }
     }
 
+    /* 6. Regression tests: note priority overrides, ADV LFO antialiasing, VCF HF seed rolloff, live portamento */
+    {
+        /* AM01-01: Engine::setNotePriorityOverride (0=default, 1=Last, 2=Low, 3=High) in ET_GATE and ET_GATE_TRIG */
+        auto assertPitch = [&](Engine &en, float wantHz, const char *label) {
+            auto b = renderBuf(en, 44100.0f, 0.12f);
+            float f = peakHzOf(b, (int)(0.02f * 44100), (int)b.size(), 44100.0f, 100.0f, 800.0f);
+            float err = std::fabs(1200.0f * std::log2((f + 1e-6f) / wantHz));
+            CHECK(err < 15.0f, "%s: got %.1f Hz (want %.1f Hz)", label, f, wantHz);
+        };
+        auto checkPriority = [&](int mode, int trig, float after60_67, float after55, float afterRel) {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_ENV_TRIG, trig}, {P_MIX_SAW, 255},
+                                  {P_VCF_FREQ, 255}, {P_VCA_MODE, VM_GATE}}));
+            e.setNotePriorityOverride(mode);
+            char lbl[64];
+            e.noteOn(60);
+            e.noteOn(67);
+            std::snprintf(lbl, sizeof lbl, "prio=%d trig=%d 60+67", mode, trig);
+            assertPitch(e, after60_67, lbl);
+            e.noteOn(55);
+            std::snprintf(lbl, sizeof lbl, "prio=%d trig=%d +55", mode, trig);
+            assertPitch(e, after55, lbl);
+            e.noteOff(mode == 3 ? 67 : 55);
+            std::snprintf(lbl, sizeof lbl, "prio=%d trig=%d rel", mode, trig);
+            assertPitch(e, afterRel, lbl);
+        };
+        constexpr float G3 = 196.00f, C4 = 261.63f, G4 = 392.00f;
+        checkPriority(0, ET_GATE, C4, G3, C4);
+        checkPriority(0, ET_GATE_TRIG, G4, G3, G4);
+        checkPriority(1, ET_GATE, G4, G3, G4);
+        checkPriority(2, ET_GATE_TRIG, C4, G3, C4);
+        checkPriority(3, ET_GATE, G4, G4, C4);
+        checkPriority(3, ET_GATE_TRIG, G4, G4, C4);
+
+        /* AM01-02: ADV LFO (143.33 Hz) sub-100 Hz alias spurs stay < -60 dB rel fundamental across 44.1/48/96 kHz */
+        auto dftAt = [](const std::vector<float> &x, float fs, double freq) {
+            const size_t N = x.size();
+            double re = 0.0, im = 0.0, wsum = 0.0;
+            const double twoPi = 6.28318530717958647692;
+            const double invN = 1.0 / (double)N;
+            for (size_t i = 0; i < N; i++) {
+                const double t = twoPi * (double)i * invN;
+                const double w = 0.35875 - 0.48829 * std::cos(t) + 0.14128 * std::cos(2.0 * t) - 0.01168 * std::cos(3.0 * t);
+                const double ang = -twoPi * freq * (double)i / (double)fs;
+                re += (double)x[i] * w * std::cos(ang);
+                im += (double)x[i] * w * std::sin(ang);
+                wsum += w;
+            }
+            return 2.0 * std::hypot(re, im) / wsum;
+        };
+        for (float sr : {44100.0f, 48000.0f, 96000.0f}) {
+            const double aliasF = sr == 44100.0f ? 32.98 : (sr == 48000.0f ? 9.91 : 19.91);
+            for (int wave : {LW_SQUARE, LW_SAW, LW_REVSAW, LW_TRI}) {
+                Engine e;
+                e.prepare(sr);
+                e.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_MIX_SAW, 0}, {P_VCF_FREQ, 178}, {P_VCF_RES, 255},
+                                      {P_VCF_MOD, 1}, {P_LFO_MODE, 1}, {P_LFO_RATE, 255}, {P_LFO_WAVE, wave},
+                                      {P_VCA_MODE, VM_GATE}}));
+                e.noteOn(60);
+                play(e, sr, 0.25f);
+                auto buf = renderBuf(e, sr, 1.0f);
+                /* Narrowband FM sidebands around self-osc carrier: signal at fc +- 143.33 Hz, spurs at fc +- [8..98] Hz */
+                double fc = peakHzOf(buf, 0, (int)buf.size(), sr, 500.0f, 6000.0f);
+                double bestM = 0.0, bestFc = fc;
+                for (double df = -6.0; df <= 6.0; df += 0.25) {
+                    double m = dftAt(buf, sr, fc + df);
+                    if (m > bestM) {
+                        bestM = m;
+                        bestFc = fc + df;
+                    }
+                }
+                fc = bestFc;
+                const double fund = 0.5 * (dftAt(buf, sr, fc + 143.330) + dftAt(buf, sr, fc - 143.330));
+                double worstSpur = 0.5 * (dftAt(buf, sr, fc + aliasF) + dftAt(buf, sr, fc - aliasF));
+                double worstOff = aliasF;
+                for (double off = 10.0; off <= 98.0; off += 2.0) {
+                    double m = 0.5 * (dftAt(buf, sr, fc + off) + dftAt(buf, sr, fc - off));
+                    if (m > worstSpur) {
+                        worstSpur = m;
+                        worstOff = off;
+                    }
+                }
+                const double relDb = 20.0 * std::log10((worstSpur + 1e-18) / (fund + 1e-18));
+                CHECK(relDb < -60.0, "ADV LFO sr=%g wave=%d fc=%.2f spur@%.2fHz=%.1f dB (want <-60)",
+                      sr, wave, fc, worstOff, relDb);
+            }
+        }
+
+        /* AM01-03: startVoice() applies HF k rolloff before pre-seeding self-oscillation state */
+        {
+            Engine eHi;
+            eHi.prepare(44100.0);
+            eHi.setPatch(patchWith({{P_MIX_SAW, 0}, {P_VCF_FREQ, 255}, {P_VCF_KYBD, 255},
+                                    {P_VCF_RES, 255}, {P_ENV_S, 255}}));
+            eHi.noteOn(96);
+            Stats sHi = play(eHi, 44100.0f, 0.02f);
+            CHECK(!sHi.nan && sHi.peak < 0.005f, "VCF Cut=255 Kybd=255 note=96 startup pop peak=%.4f", sHi.peak);
+
+            Engine eEnv;
+            eEnv.prepare(44100.0);
+            eEnv.setPatch(patchWith({{P_MIX_SAW, 0}, {P_VCF_FREQ, 255}, {P_VCF_KYBD, 0},
+                                     {P_VCF_ENV, 255}, {P_ENV_A, 0}, {P_VCF_RES, 255}, {P_ENV_S, 255}}));
+            eEnv.noteOn(60);
+            Stats sEnv = play(eEnv, 44100.0f, 0.02f);
+            CHECK(!sEnv.nan && sEnv.peak < 0.08f, "VCF Cut=255 Env=255 A=0 startup peak=%.4f", sEnv.peak);
+
+            Engine eMid;
+            eMid.prepare(44100.0);
+            eMid.setPatch(patchWith({{P_MIX_SAW, 0}, {P_VCF_FREQ, 150}, {P_VCF_RES, 255}, {P_ENV_S, 255}}));
+            eMid.noteOn(60);
+            Stats sMid = play(eMid, 44100.0f, 0.02f);
+            CHECK(!sMid.nan && sMid.rms > 0.04f, "VCF Cut=150 Res=255 self-osc lagged at start (rms=%.4f)", sMid.rms);
+        }
+
+        /* AM01-04: Portamento glide responds mid-glide to P_PORTA_TIME and P_PORTA_MODE=PM_OFF */
+        {
+            Engine eTime;
+            eTime.prepare(44100.0);
+            eTime.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_PORTA_MODE, PM_ON}, {P_PORTA_TIME, 240},
+                                      {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_VCA_MODE, VM_GATE}}));
+            eTime.noteOn(48);
+            play(eTime, 44100.0f, 0.05f);
+            eTime.noteOn(72);
+            play(eTime, 44100.0f, 0.05f);
+            eTime.setParam(P_PORTA_TIME, 0);
+            assertPitch(eTime, 523.25f, "PORTA mid-glide TIME->0");
+
+            Engine eOff;
+            eOff.prepare(44100.0);
+            eOff.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_PORTA_MODE, PM_ON}, {P_PORTA_TIME, 240},
+                                     {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_VCA_MODE, VM_GATE}}));
+            eOff.noteOn(48);
+            play(eOff, 44100.0f, 0.05f);
+            eOff.noteOn(72);
+            play(eOff, 44100.0f, 0.05f);
+            eOff.setParam(P_PORTA_MODE, PM_OFF);
+            auto bOff = renderBuf(eOff, 44100.0f, 0.04f);
+            float fOff = peakHzOf(bOff, 64, (int)bOff.size(), 44100.0f, 200.0f, 800.0f);
+            CHECK(std::fabs(1200.0f * std::log2((fOff + 1e-6f) / 523.25f)) < 15.0f,
+                  "PORTA mid-glide MODE->OFF did not snap to C5 (got %.1f Hz)", fOff);
+        }
+    }
+
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;
 }
