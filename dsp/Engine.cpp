@@ -920,8 +920,9 @@ void Engine::host(bool playing_, double ppq, double bpm, bool sync)
         stepIdx = (long)std::floor(ppq * STEPS_PER_BEAT[P[P_ARP_SCALE]]) - 1;
     hostPlaying = playing_;
     hostPpq = ppq;
+    // The next chunk starts after this one's remaining samples. Without this, odd block sizes move steps by one chunk.
     if (sync && playing_)
-        pos = ppq;
+        pos = ppq + (gpos < CH ? CH - gpos : 0) * hostBpm / (60.0 * sr);
 }
 
 /* ------------------------------------------------------- the arpeggio, the sequencer --- */

@@ -1417,6 +1417,34 @@ int main(int argc, char **argv)
             const double relDb = 20.0 * std::log10(sb / dftAt(buf, 44100.0f, f0));
             CHECK(relDb < -50.0, "VCF ENV 200<->201 every 64 samples: sideband %.1f dB (want <-50)", relDb);
         }
+
+        // AM01-12: a host-synced arpeggio must step at the same samples for any host block size.
+        {
+            auto arp = [](int block) {
+                Engine e;
+                e.prepare(48000.0);
+                e.setPatch(patchWith({{P_ENV_A, 0}, {P_ENV_D, 40}, {P_ENV_S, 100}}));
+                e.setParam(P_ARP, ARP_UP);
+                std::vector<float> L(48000 * 2), R(L.size());
+                double ppq = 3.37;
+                for (int d = 0; d < (int)L.size(); d += block) {
+                    const int k = std::min(block, (int)L.size() - d);
+                    e.beginRenderBlock();
+                    e.host(true, ppq, 123.0, true);
+                    if (d == 0)
+                        for (int n : {48, 52, 55})
+                            e.noteOn(n);
+                    e.render(L.data() + d, R.data() + d, k);
+                    ppq += k * 123.0 / (60.0 * 48000.0);
+                }
+                return L;
+            };
+            const auto ref = arp(64), odd = arp(7);
+            float diff = 0.0f;
+            for (size_t i = 0; i < ref.size(); i++)
+                diff = std::max(diff, std::fabs(ref[i] - odd[i]));
+            CHECK(diff < 1e-4f, "host-synced arp, blocks of 7 vs 64: max |diff| %.3e", diff);
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
