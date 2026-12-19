@@ -1013,9 +1013,21 @@ void Am01Processor::sendParams()
     }
 }
 
+// JUCE's default ignores MIDI while bypassed, so a note-off or pedal up sent then is lost.
+void Am01Processor::processBlockBypassed(juce::AudioBuffer<float> &buffer, juce::MidiBuffer &)
+{
+    if (!bypassed_) {
+        engine.resetControllers();
+        engine.allOff();
+        bypassed_ = true;
+    }
+    buffer.clear();
+}
+
 void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffer &midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    bypassed_ = false;
     const auto t0 = std::chrono::steady_clock::now();
     const int n = buffer.getNumSamples();
     if (n <= 0 || buffer.getNumChannels() <= 0)

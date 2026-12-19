@@ -31,6 +31,7 @@ public:
     void reset() override;
     bool isBusesLayoutSupported(const BusesLayout &layouts) const override;
     void processBlock(juce::AudioBuffer<float> &, juce::MidiBuffer &) override;
+    void processBlockBypassed(juce::AudioBuffer<float> &, juce::MidiBuffer &) override;
 
     juce::AudioProcessorEditor *createEditor() override;
     bool hasEditor() const override { return true; }
@@ -163,6 +164,7 @@ private:
     int16_t pcStaleHpf = -32768;
     int bankMsb = 0, bankLsb = 0;
     int auditionSamplesLeft_ = 0;
+    bool bypassed_ = false;
 
     struct Command {
         int c, v;

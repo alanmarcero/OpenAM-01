@@ -262,6 +262,30 @@ int main(int argc, char **argv)
                 check(loud > 0.01f && peak < 1e-4f && proc.voicesNow.load() == 0, what);
             }
         proc.prepareToPlay(48000.0, 512);
+
+        // A note-off or pedal up sent while the host bypasses the plugin is lost, so the bypass must end the notes.
+        proc.setCurrentProgram(40);
+        juce::MidiBuffer m;
+        m.addEvent(juce::MidiMessage::controllerEvent(1, 64, 127), 0);
+        m.addEvent(juce::MidiMessage::noteOn(1, 48, (juce::uint8)100), 0);
+        m.addEvent(juce::MidiMessage::noteOn(1, 52, (juce::uint8)100), 0);
+        m.addEvent(juce::MidiMessage::noteOff(1, 52), 100);
+        block(m);
+        m.clear();
+        m.addEvent(juce::MidiMessage::noteOff(1, 48), 0);
+        m.addEvent(juce::MidiMessage::controllerEvent(1, 64, 0), 10);
+        proc.processBlockBypassed(buf, m);
+        m.clear();
+        m.addEvent(juce::MidiMessage::noteOn(1, 55, (juce::uint8)100), 0);
+        m.addEvent(juce::MidiMessage::noteOff(1, 55), 200);
+        float peak = 0.0f;
+        for (int b = 0; b < 400; b++) {
+            const float pk = block(b == 0 ? m : juce::MidiBuffer());
+            peak = b < 390 ? 0.0f : juce::jmax(peak, pk);
+        }
+        char what[96];
+        std::snprintf(what, sizeof what, "a note-off and pedal up sent during a host bypass end the notes (peak %.2g)", peak);
+        check(peak < 1e-4f && proc.voicesNow.load() == 0, what);
     }
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
     if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get()))
