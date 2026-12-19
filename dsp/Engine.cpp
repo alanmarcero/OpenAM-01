@@ -902,6 +902,7 @@ void Engine::panic()
         v.os2 = {};
         v.osLast = 0;
         v.osJump = v.yLast[0] = v.yLast[1] = 0.0f;
+        v.osMix = 1.0f;
         v.ring.clear();
         v.smOk = false;
     }
@@ -1463,6 +1464,9 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
                 std::fill(std::begin(h.d1), std::end(h.d1), yos[0]);
                 h.dp = yos[0];
             }
+            // A rise to 4x adds os2 and its delay. Over one chunk, fade os1's input from the 2x samples to os2's output.
+            if (os == 4 && v.osLast > 0)
+                v.osMix = 0.0f;
             v.osLast = os;
         }
         // A QUALITY drop removes a stage and its delay, so the samples into what is left step. Fade the step out.
@@ -1473,8 +1477,13 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         v.osJump -= v.osJump * kG;
         float y;
         if (os == 4) {
-            const float d0 = v.os2.down(yos[0], yos[1]);
-            const float d1 = v.os2.down(yos[2], yos[3]);
+            float d0 = v.os2.down(yos[0], yos[1]);
+            float d1 = v.os2.down(yos[2], yos[3]);
+            if (v.osMix < 1.0f) {
+                d0 += (yos[0] - d0) * (1.0f - v.osMix);
+                d1 += (yos[2] - d1) * (1.0f - v.osMix);
+                v.osMix = minf(1.0f, v.osMix + 1.0f / (float)CH);
+            }
             y = v.os1.down(d0, d1);
         } else {
             y = os == 2 ? v.os1.down(yos[0], yos[1]) : yos[0];

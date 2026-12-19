@@ -1377,7 +1377,7 @@ int main(int argc, char **argv)
         }
 
         // AM01-10: a QUALITY change during a note must not click. The 4x stage holds old samples from its last use.
-        // A drop to 2x or 1x removes a stage and its delay.
+        // A drop to 2x or 1x removes a stage and its delay. A rise from 2x to 4x adds them.
         {
             Engine e;
             e.prepare(44100.0);
@@ -1395,7 +1395,7 @@ int main(int argc, char **argv)
                 float sw = 0.0f;
                 for (int i = 2; i < (int)after.size(); i++)
                     sw = std::max(sw, std::fabs(after[i] - 2.0f * after[i - 1] + after[i - 2]));
-                CHECK(sw < 0.01f * rms, "QUALITY to %dx mid-note: 2nd-difference peak %.2e vs signal rms %.2e", q, sw, rms);
+                CHECK(sw < 0.003f * rms, "QUALITY to %dx mid-note: 2nd-difference peak %.2e vs signal rms %.2e", q, sw, rms);
             }
         }
 
