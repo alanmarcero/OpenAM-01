@@ -107,6 +107,7 @@ private:
         float f[4] = {};
         float hp1 = 0.0f, hp2 = 0.0f;
         HalfBand os1, os2;
+        int osLast = 0;                              // the oversampling factor of the last sample
         float sm[12] = {};
         bool smOk = false;
         float fade = 1.0f;                           /* (taken while it sounds: out quickly, then the new note) */

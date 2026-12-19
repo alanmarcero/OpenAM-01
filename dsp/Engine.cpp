@@ -1431,6 +1431,18 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
             float x = v.ring.out(naive) + cur[SM_GN] * nzBuf[s * os + q] + hiss;
             yos[q] = f4(x, G, G2, G3, G4, inv1pg, fourK, invLin) * makeup;
         }
+        if (os != v.osLast) {
+            // A QUALITY change can bring in a decimator stage with old samples. Start it at this level.
+            for (const int need : {2, 4}) {
+                HalfBand &h = need == 2 ? v.os1 : v.os2;
+                if (os < need || v.osLast >= need)
+                    continue;
+                std::fill(std::begin(h.d0), std::end(h.d0), yos[0]);
+                std::fill(std::begin(h.d1), std::end(h.d1), yos[0]);
+                h.dp = yos[0];
+            }
+            v.osLast = os;
+        }
         float y;
         if (os == 4) {
             const float d0 = v.os2.down(yos[0], yos[1]);
