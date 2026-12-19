@@ -1287,6 +1287,27 @@ int main(int argc, char **argv)
             CHECK(std::fabs(at44 - at96) < 0.5, "noise 15 kHz rel 1-3 kHz: 44.1 kHz HIGH %.2f dB, 96 kHz %.2f dB", at44,
                   at96);
         }
+
+        // AM01-07: VCA=GATE, the ENV keeps releasing after the VCA closes. A 60 ms gap sounds like a 15 ms gap.
+        {
+            auto onsetDb = [](float gapSec) {
+                Engine e;
+                e.prepare(44100.0);
+                e.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_VCA_MODE, VM_GATE}, {P_MIX_SAW, 255}, {P_VCF_FREQ, 60},
+                                      {P_VCF_RES, 0}, {P_VCF_KYBD, 0}, {P_VCF_ENV, 255}, {P_ENV_A, 60}, {P_ENV_S, 255},
+                                      {P_ENV_R, 200}}));
+                e.noteOn(48);
+                play(e, 44100.0f, 0.4f);
+                e.noteOff(48);
+                play(e, 44100.0f, gapSec);
+                e.noteOn(48);
+                const auto b = renderBuf(e, 44100.0f, 0.02f);
+                return 20.0f * std::log10(rmsSlice(b, (int)(0.003f * 44100), (int)(0.013f * 44100)) + 1e-9f);
+            };
+            const float short15 = onsetDb(0.015f), long60 = onsetDb(0.060f);
+            CHECK(std::fabs(long60 - short15) < 1.0f, "VCA=GATE note after 60 ms gap %.2f dB vs 15 ms gap %.2f dB",
+                  long60, short15);
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
