@@ -1304,14 +1304,18 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
                 const float d = x - fourK * fbY;
                 const float th0 = softT(d * INV_LOTA);
                 const float uCur = L_OTA * th0;
-                const float err = G4 * uCur + sum - y3;
+                // Clip stages 1 to 3 in the solve, or self-oscillation is up to 5 cents sharp at 2x.
+                const float t1 = softT((G * (uCur - v.f[0]) + v.f[0]) * INV_LOTA);
+                const float t2 = softT((G * (L_OTA * t1 - v.f[1]) + v.f[1]) * INV_LOTA);
+                const float t3 = softT((G * (L_OTA * t2 - v.f[2]) + v.f[2]) * INV_LOTA);
+                const float err = G * (L_OTA * t3 - v.f[3]) + v.f[3] - y3;
                 if (std::fabs(err) < 1e-5f) {
                     u = uCur;
                     solved = true;
                     break;
                 }
                 const float s20 = maxf(0.0f, 1.0f - th0 * th0);
-                const float duDy = -fourK * dFb * s20;
+                const float duDy = -fourK * dFb * s20 * (1.0f - t1 * t1) * (1.0f - t2 * t2) * (1.0f - t3 * t3);
                 y3 -= err / (G4 * duDy - 1.0f);
             }
             if (!solved) {
