@@ -1477,7 +1477,8 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     }
     v.level = lvl;
     /* finished: the VCA closed, its key let go */
-    if (!v.gate && v.pendNote < 0 && (vcaEnv ? v.stage == ES_IDLE : v.amp < 1e-4f)) {
+    // The ENV keeps releasing after a GATE-mode VCA closes. A new note attacks from that level.
+    if (!v.gate && v.pendNote < 0 && v.stage == ES_IDLE && (vcaEnv || v.amp < 1e-4f)) {
         v.stage = ES_IDLE;
         v.env = v.envOvs = 0.0f;
         v.key = -1;
