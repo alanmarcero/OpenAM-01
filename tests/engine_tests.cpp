@@ -1486,6 +1486,29 @@ int main(int argc, char **argv)
             const float riseMs = (float)(t90 - t10) / 48.0f;
             CHECK(std::fabs(riseMs - 11.0f) < 0.5f, "master gain 10-90%% rise %.2f ms (want 11.0 +- 0.5)", riseMs);
         }
+
+        // AM01-14: after panic(), a drop to 1x must not offset the next note with the old note's samples.
+        // The two histories leave the VCO phase about 1e-5 apart, so allow 1e-4. The stale offset gave 1e-2.
+        {
+            auto afterPanic = [](int qBefore) {
+                Engine e;
+                e.prepare(44100.0);
+                e.setQualityOverride(qBefore);
+                e.setPatch(patchWith({{P_MIX_SAW, 255}, {P_MIX_PULSE, 0}, {P_MIX_SUB, 0}, {P_VCF_FREQ, 110},
+                                      {P_VCF_RES, 0}, {P_ENV_S, 255}}));
+                e.noteOn(48);
+                play(e, 44100.0f, 0.3f);
+                e.panic();
+                e.setQualityOverride(1);
+                e.noteOn(48);
+                return renderBuf(e, 44100.0f, 0.01f);
+            };
+            const auto drop = afterPanic(4), same = afterPanic(1);
+            float diff = 0.0f;
+            for (size_t i = 0; i < drop.size(); i++)
+                diff = std::max(diff, std::fabs(drop[i] - same[i]));
+            CHECK(diff < 1e-4f, "a note after panic() and a drop to 1x: max |diff| %.2e from one without the drop", diff);
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);

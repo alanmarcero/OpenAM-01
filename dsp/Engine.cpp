@@ -900,6 +900,8 @@ void Engine::panic()
         v.hp1 = v.hp2 = 0.0f;
         v.os1 = {};
         v.os2 = {};
+        v.osLast = 0;
+        v.osJump = v.yLast[0] = v.yLast[1] = 0.0f;
         v.ring.clear();
         v.smOk = false;
     }
