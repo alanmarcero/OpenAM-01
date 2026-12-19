@@ -270,7 +270,7 @@ void Engine::prepare(double sampleRate)
     lfoWrapped = false;
     lfoPrevHigh = true;
     vcfCutS = unit(P[P_VCF_FREQ]);
-    vcfEnvS = unit(P[P_VCF_ENV]);
+    snapKnobs();
     hasLastPitch = false;
     gpos = CH;
     midiOutCount = 0;
@@ -284,9 +284,17 @@ void Engine::setPatch(const Program &p)
         P[i] = (int16_t)clampf((float)p.p[i], (float)PARAMS[i].lo, (float)PARAMS[i].hi);
     P[P_VCF_HPF] = 0;
     vcfCutS = unit(P[P_VCF_FREQ]);
-    vcfEnvS = unit(P[P_VCF_ENV]);
+    snapKnobs();
     if (assign)
         allOff();
+}
+
+void Engine::snapKnobs()
+{
+    vcfEnvS = unit(P[P_VCF_ENV]);
+    vcfModS = unit(P[P_VCF_MOD]);
+    vcfKybdS = unit(P[P_VCF_KYBD]);
+    vcoModS = unit(P[P_VCO_MOD]);
 }
 
 void Engine::setParam(int p, int v)
@@ -345,8 +353,11 @@ void Engine::setParam(int p, int v)
             vcfCutS = unit(P[P_VCF_FREQ]);
         break;
     case P_VCF_ENV:
+    case P_VCF_MOD:
+    case P_VCF_KYBD:
+    case P_VCO_MOD:
         if (voicesSounding() == 0)
-            vcfEnvS = unit(P[P_VCF_ENV]);
+            snapKnobs();
         break;
     case P_HOLD:
         if (!P[p] && !susOn)
@@ -901,7 +912,7 @@ void Engine::panic()
     std::memset(mpeChSlide, 0, sizeof mpeChSlide);
     std::memset(mpeChPress, 0, sizeof mpeChPress);
     vcfCutS = unit(P[P_VCF_FREQ]);
-    vcfEnvS = unit(P[P_VCF_ENV]);
+    snapKnobs();
     susOn = false;
     loading = false;
     hasLastPitch = false;
@@ -1076,8 +1087,8 @@ float Engine::vcfBaseOct(const Voice &v) const
     const float atExpr = maxf(chPressureV, maxf(v.polyAt, mpeOn ? v.mpePress : 0.0f));
     const float slideExpr = mpeOn ? v.mpeSlide : 0.0f;
     return vcfCutS * 11.641f +
-           unit(P[P_VCF_KYBD]) * (v.pitch + transSemi - 36.0f) * (0.9985f / 12.0f) +
-           lfoMod * 3.875f * unit(P[P_VCF_MOD]) + bendS * unit(P[P_BEND_VCF]) * 1.955f +
+           vcfKybdS * (v.pitch + transSemi - 36.0f) * (0.9985f / 12.0f) +
+           lfoMod * 3.875f * vcfModS + bendS * unit(P[P_BEND_VCF]) * 1.955f +
            atExpr * 1.6f + slideExpr * 2.2f + (v.own * vintageDriftScale) * 0.01f;
 }
 
@@ -1183,7 +1194,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         v.driftN = (int)((0.3f + 0.5f * (float)(rndU(v.seed) & 1023u) / 1023.0f) / dt);
     }
     v.drift += (v.driftTo - v.drift) * (1.0f - std::exp(-dt / 0.4f));
-    const float lfoT = lfoTri, lfoM = lfoMod, vcoMod = unit(P[P_VCO_MOD]), modDepth = unit(P[P_MOD_DEPTH]);
+    const float lfoT = lfoTri, lfoM = lfoMod, vcoMod = vcoModS, modDepth = unit(P[P_MOD_DEPTH]);
     const float det = v.detPos * (float)P[P_UNISON_DETUNE];
     const float transSemi = 12.0f * (float)(P[P_OCTAVE] - OCT_M) + (float)keyTrans;
     const float bendRange = bendRangeOverride > 0 ? (float)bendRangeOverride : minf(24.0f, (float)P[P_BEND_VCO] * 0.1f);
@@ -1496,8 +1507,11 @@ void Engine::chunk()
     bendS = flushDn(bendS + (bendV - bendS) * kc);   /* (fast zipper-free pitch bend / mod wheel smoothing: 1.5 ms) */
     modS = flushDn(modS + (modV - modS) * kc);
     vcfCutS = flushDn(vcfCutS + (unit(P[P_VCF_FREQ]) - vcfCutS) * kcCut);
-    // Slew ENV depth like FREQ. Without it, automation steps zipper.
+    // Slew the depth knobs like FREQ. Without it, automation steps zipper.
     vcfEnvS = flushDn(vcfEnvS + (unit(P[P_VCF_ENV]) - vcfEnvS) * kcCut);
+    vcfModS = flushDn(vcfModS + (unit(P[P_VCF_MOD]) - vcfModS) * kcCut);
+    vcfKybdS = flushDn(vcfKybdS + (unit(P[P_VCF_KYBD]) - vcfKybdS) * kcCut);
+    vcoModS = flushDn(vcoModS + (unit(P[P_VCO_MOD]) - vcoModS) * kcCut);
     clockChunk();
     lfoChunk();
     /* single shared SH-01A noise generator across all voices: 3-pole TPT bandlimit (~14.2/16.0 kHz) running at >= 88.2 kHz

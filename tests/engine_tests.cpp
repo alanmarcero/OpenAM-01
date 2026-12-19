@@ -1396,26 +1396,29 @@ int main(int argc, char **argv)
             CHECK(sw < 0.05f * rms, "QUALITY 2x->4x mid-note: 2nd-difference peak %.2e vs signal rms %.2e", sw, rms);
         }
 
-        // AM01-11: one-step VCF ENV automation must not zipper. A FREQ step of the same size gives -58 dB.
-        {
+        // AM01-11: one-step depth-knob automation must not zipper. A FREQ step of the same size gives -58 dB.
+        // Each row: the knob, SAW, RES, FREQ, the note. The square LFO at rate 0 holds still.
+        const int knobs[][5] = {{P_VCF_ENV, 0, 255, 60, 60}, {P_VCF_MOD, 0, 255, 120, 84},
+                                {P_VCF_KYBD, 0, 255, 120, 84}, {P_VCO_MOD, 255, 0, 150, 84}};
+        for (const auto &[prm, saw, res, freq, note] : knobs) {
             Engine e;
             e.prepare(44100.0);
             e.setVintageDriftScale(0.0f);
-            e.setPatch(patchWith({{P_MIX_SAW, 0}, {P_MIX_PULSE, 0}, {P_MIX_SUB, 0}, {P_MIX_NOISE, 0}, {P_VCF_RES, 255},
-                                  {P_VCF_KYBD, 0}, {P_VCF_FREQ, 60}, {P_VCF_ENV, 200}, {P_ENV_A, 0}, {P_ENV_S, 255},
-                                  {P_VCA_MODE, VM_GATE}}));
-            e.noteOn(60);
+            e.setPatch(patchWith({{P_MIX_SAW, saw}, {P_MIX_PULSE, 0}, {P_MIX_SUB, 0}, {P_MIX_NOISE, 0}, {P_VCF_RES, res},
+                                  {P_VCF_KYBD, 0}, {P_VCF_FREQ, freq}, {P_LFO_WAVE, LW_SQUARE}, {P_LFO_RATE, 0},
+                                  {P_ENV_A, 0}, {P_ENV_S, 255}, {P_VCA_MODE, VM_GATE}, {prm, 200}}));
+            e.noteOn(note);
             play(e, 44100.0f, 3.0f);
             std::vector<float> buf, L(64), R(64);
             for (int b = 0; b < 1024; b++) {
-                e.setParam(P_VCF_ENV, 200 + (b & 1));
+                e.setParam(prm, 200 + (b & 1));
                 e.render(L.data(), R.data(), 64);
                 buf.insert(buf.end(), L.begin(), L.end());
             }
             const double f0 = peakHzOf(buf, 0, (int)buf.size(), 44100.0f);
             const double sb = std::max(dftAt(buf, 44100.0f, f0 + 344.53), dftAt(buf, 44100.0f, f0 - 344.53));
             const double relDb = 20.0 * std::log10(sb / dftAt(buf, 44100.0f, f0));
-            CHECK(relDb < -50.0, "VCF ENV 200<->201 every 64 samples: sideband %.1f dB (want <-50)", relDb);
+            CHECK(relDb < -50.0, "%s 200<->201 every 64 samples: sideband %.1f dB (want <-50)", PARAMS[prm].name, relDb);
         }
 
         // AM01-12: a host-synced arpeggio must step at the same samples for any host block size.
