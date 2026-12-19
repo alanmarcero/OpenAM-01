@@ -1377,6 +1377,7 @@ int main(int argc, char **argv)
         }
 
         // AM01-10: a QUALITY change during a note must not click. The 4x stage holds old samples from its last use.
+        // A drop to 2x or 1x removes a stage and its delay.
         {
             Engine e;
             e.prepare(44100.0);
@@ -1387,13 +1388,15 @@ int main(int argc, char **argv)
             play(e, 44100.0f, 0.5f);
             e.setQualityOverride(2);
             const auto before = renderBuf(e, 44100.0f, 0.25f);
-            e.setQualityOverride(4);
-            const auto after = renderBuf(e, 44100.0f, 0.01f);
-            float sw = 0.0f;
-            for (int i = 2; i < (int)after.size(); i++)
-                sw = std::max(sw, std::fabs(after[i] - 2.0f * after[i - 1] + after[i - 2]));
             const float rms = rmsSlice(before, 0, (int)before.size());
-            CHECK(sw < 0.05f * rms, "QUALITY 2x->4x mid-note: 2nd-difference peak %.2e vs signal rms %.2e", sw, rms);
+            for (const int q : {4, 2, 1}) {
+                e.setQualityOverride(q);
+                const auto after = renderBuf(e, 44100.0f, 0.01f);
+                float sw = 0.0f;
+                for (int i = 2; i < (int)after.size(); i++)
+                    sw = std::max(sw, std::fabs(after[i] - 2.0f * after[i - 1] + after[i - 2]));
+                CHECK(sw < 0.01f * rms, "QUALITY to %dx mid-note: 2nd-difference peak %.2e vs signal rms %.2e", q, sw, rms);
+            }
         }
 
         // AM01-11: one-step depth-knob automation must not zipper. A FREQ step of the same size gives -58 dB.

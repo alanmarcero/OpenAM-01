@@ -1450,6 +1450,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
             float x = v.ring.out(naive) + cur[SM_GN] * nzBuf[s * os + q] + hiss;
             yos[q] = f4(x, G, G2, G3, G4, inv1pg, fourK, invLin) * makeup;
         }
+        const bool osDrop = os < v.osLast;
         if (os != v.osLast) {
             // A QUALITY change can bring in a decimator stage with old samples. Start it at this level.
             for (const int need : {2, 4}) {
@@ -1462,6 +1463,12 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
             }
             v.osLast = os;
         }
+        // A QUALITY drop removes a stage and its delay, so the samples into what is left step. Fade the step out.
+        if (osDrop)
+            v.osJump = (os == 2 ? 2.0f * v.os1.dp - v.os1.d0[0] : 2.0f * v.yLast[0] - v.yLast[1]) - yos[0];
+        for (int q = 0; q < os; q++)
+            yos[q] += v.osJump;
+        v.osJump -= v.osJump * kG;
         float y;
         if (os == 4) {
             const float d0 = v.os2.down(yos[0], yos[1]);
@@ -1470,6 +1477,8 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         } else {
             y = os == 2 ? v.os1.down(yos[0], yos[1]) : yos[0];
         }
+        v.yLast[1] = v.yLast[0];
+        v.yLast[0] = y;
         if (hpfOn && cur[SM_HPF] > 0.0f) {
             const float v3 = y - v.hp2;
             const float v1 = hpa1 * v.hp1 + hpa2 * v3;
@@ -1497,6 +1506,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     v.hp2 = flushDn(v.hp2);
     v.os1.flush();
     v.os2.flush();
+    v.osJump = flushDn(v.osJump);
 }
 
 /* ------------------------------------------------------------------ render --- */
