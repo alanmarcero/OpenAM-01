@@ -205,6 +205,7 @@ private:
     void lineTo(int note);                           /* the arpeggio's or sequencer's note now (-1: none) */
     bool arpActive() const { return P[P_ARP] != ARP_OFF && !P[P_SEQ_PLAY] && (arpN >= 2 || (arpLatched && arpN > 0)); }
     void arpRebuild();
+    void startArp();
     void arpStep();
     void seqStepNext();
     int effectiveOs() const;

@@ -404,6 +404,27 @@ int main(int argc, char **argv)
         CHECK(e.voicesSounding() == 0, "arpeggio: a note hangs after the keys");
     }
 
+    /* Start 30 ms before a sixteenth or one sample past the midpoint, inside a partial DSP chunk. */
+    for (int lead : {1440, 2999}) {
+        Engine e;
+        e.prepare(48000.0);
+        e.setParam(P_ARP_SCALE, 3);
+        e.setParam(P_ARP, ARP_UP);
+        float left[6], right[6];
+        e.render(left, right, 3);
+        e.host(true, 0.25 - (lead + 6) / 24000.0, 120.0, true);
+        e.beginRenderBlock();
+        e.render(left, right, 6);
+        e.noteOn(60);
+        e.noteOn(64);
+        play(e, 48000.0f, 0.08f);
+        CHECK(e.midiOutEventsCount() == 1 && e.midiOutEvents()[0].noteOn,
+              "synced arp retriggered the chord on the nearby clock edge");
+        play(e, 48000.0f, 0.12f);
+        CHECK(e.midiOutEventsCount() == 3 && e.midiOutEvents()[2].note == 64 && e.midiOutEvents()[2].noteOn,
+              "synced arp missed the following sixteenth");
+    }
+
     /* the sequencer: LOAD three notes, a rest, a legato note; PLAY goes round them */
     {
         Engine e;
