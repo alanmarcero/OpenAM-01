@@ -556,6 +556,8 @@ void Engine::keyUp(int note)
     nKeys--;
     bool held = P[P_HOLD] || susOn;
     if (P[P_ARP] != ARP_OFF && !P[P_SEQ_PLAY]) {
+        // A key struck while the sequence played has its own POLY voice.
+        polyOff(note);
         if (held) {
             arpLatched = true;                   /* HOLD: the notes go on without the keys */
             return;
