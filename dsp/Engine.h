@@ -95,7 +95,7 @@ private:
         int note = -1, key = -1;                     /* key: what plays it (a MIDI key, the line, ...), -1 free */
         bool gate = false, used = false;
         float pitch = 60.0f, target = 60.0f;         /* the VCO's note now, where portamento takes it */
-        float glide = 0.0f;                          /* portamento's coefficient a chunk (0: there at once) */
+        bool glide = false;                          /* portamento active (re-evaluates P_PORTA_TIME each chunk) */
         float detPos = 0.0f;                         /* -1..1: UNISON's normalised spread (scaled by P_UNISON_DETUNE) */
         float panPos = 0.0f;                         /* -1..1: UNISON's stereo pan position (scaled by P_UNISON_SPREAD) */
         float gain = 1.0f;                           /* per-voice level scaling (unison stacks) */
@@ -149,6 +149,7 @@ private:
     bool hasLastPitch = false;
     /* the LFO */
     float lfoPh = 0.0f, lfoHeld = 0.0f, lfoOut = 0.0f, lfoTri = 0.0f, lfoMod = 0.0f, lfoNz = 0.0f;
+    float lfoTriState = 0.0f, lfoModState = 0.0f;
     bool lfoWrapped = false, lfoPrevHigh = true;
     /* the clock */
     double pos = 0.0;
@@ -206,6 +207,8 @@ private:
     void arpRebuild();
     void arpStep();
     void seqStepNext();
+    int effectiveOs() const;
+    float vcfBaseOct(const Voice &v) const;
     void clockChunk();
     void lfoChunk();
     void chunk();

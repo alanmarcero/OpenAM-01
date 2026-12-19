@@ -171,6 +171,38 @@ inline float vcfResK(int v)
                                     0.706f, 0.782f, 0.856f, 0.928f, 1.010f, 1.095f, 1.215f, 1.355f};
     return lutLin(K, unit(v));
 }
+inline float vcfCutHz(float oct, float wmax)
+{
+    const float hzIdeal = 4.084f * fexp2(clampf(oct, -1.0f, 12.50f));
+    return minf(hzIdeal / (1.0f + 2.4e-10f * hzIdeal * hzIdeal), wmax);
+}
+inline float vcfEffK(float kRaw, float hz)
+{
+    const float hf = hz * 1e-4f;
+    return kRaw / (1.0f + 0.0450f * hf * hf * hf);
+}
+inline double lfoTriAt(double ph)
+{
+    return ph < 0.25 ? 4.0 * ph : ph < 0.75 ? 2.0 - 4.0 * ph : 4.0 * ph - 4.0;
+}
+inline void stepCvLpfLinear(double &y, double x0, double x1, double h, double wc, double &areaAcc)
+{
+    const double a = wc * h;
+    if (a < 1e-4) {
+        const double a2 = a * a;
+        const double y1 = y + (x0 - y) * (a * (1.0 - 0.5 * a + a2 / 6.0)) +
+                          (x1 - x0) * (a * (0.5 - a / 6.0 + a2 / 24.0));
+        const double avg = y + (x0 - y) * (0.5 * a - a2 / 6.0) +
+                           (x1 - x0) * (a / 6.0 - a2 / 24.0);
+        areaAcc += avg * h;
+        y = y1;
+        return;
+    }
+    const double em = -std::expm1(-a);
+    const double y1 = y + (x0 - y) * em + (x1 - x0) * (1.0 - em / a);
+    areaAcc += (0.5 * (x0 + x1) - (y1 - y) / a) * h;
+    y = y1;
+}
 inline float coef(float sec, float sr, float k) { return 1.0f - std::exp(-k / (maxf(sec, 1e-5f) * sr)); }
 } // namespace
 
@@ -234,6 +266,7 @@ void Engine::prepare(double sampleRate)
     dcL = dcR = dcxL = dcxR = 0.0f;
     nzPinkA = nzPinkB = nzLp1 = nzIc1 = nzIc2 = 0.0f;
     lfoPh = lfoHeld = lfoOut = lfoNz = lfoTri = lfoMod = 0.0f;
+    lfoTriState = lfoModState = 0.0f;
     lfoWrapped = false;
     lfoPrevHigh = true;
     vcfCutS = unit(P[P_VCF_FREQ]);
@@ -752,7 +785,7 @@ void Engine::startVoice(Voice &v, int key, int note, float detPos, float panPos,
     v.fade = 1.0f;
     v.pendNote = v.pendKey = -1;
     v.pitch = glide ? from : (float)note;
-    v.glide = glide ? coef(portaSec(P[P_PORTA_TIME]), sr / (float)CH, 1.0f) : 0.0f;
+    v.glide = glide;
     v.used = true;
     if (cont) {                                  /* legato: on it goes; GATE+TRIG strikes the envelope again */
         if (allowRetrig && P[P_ENV_TRIG] == ET_GATE_TRIG)
@@ -766,16 +799,22 @@ void Engine::startVoice(Voice &v, int key, int note, float detPos, float panPos,
         v.hp1 = v.hp2 = 0.0f;
         v.smOk = false;
         const float k0 = vcfResK(P[P_VCF_RES]);
-        if (k0 > 1.005f) {
-            /* SH-01A self-oscillation free-runs continuously in the VCF; pre-seed exact 4-pole BA662 limit-cycle eigenvector
-             * (magnitudes {2*sqrt2, 2, sqrt2, 1} * a3 at {0, -45, -90, -135} deg, eliminating startup thump & low-fc build lag) */
-            const float d = std::sqrt(k0 - 1.0f);
+        const int os = effectiveOs();
+        const float fos = sr * (float)os;
+        const float hz = vcfCutHz(vcfBaseOct(v), 0.43f * fos);
+        const float k = vcfEffK(k0, hz);
+        if (k > 1.005f) {
+            /* SH-01A self-oscillation free-runs continuously in the VCF; pre-seed the 4-pole BA662 limit-cycle eigenvector
+             * converted from output phasors Y_i to trapezoidal integrator states S_i = Re((1 - j*g) * Y_i). */
+            const float d = std::sqrt(k - 1.0f);
             const float a3 = d / (1.0f + 1.32f * d);
+            const float g = tanW(minf(hz * (PI / fos), 1.35f));
             const float c = sinTurn(v.ph + 0.25f), s = sinTurn(v.ph);
-            v.f[0] = (2.8284271f * a3) * c;
-            v.f[1] = (1.4142136f * a3) * (c + s);
-            v.f[2] = (1.4142136f * a3) * s;
-            v.f[3] = (0.70710678f * a3) * (s - c);
+            const float r0 = 2.8284271f * a3, r1 = 1.4142136f * a3, r3 = 0.70710678f * a3;
+            v.f[0] = r0 * (c + g * s);
+            v.f[1] = r1 * ((c + s) + g * (s - c));
+            v.f[2] = r1 * (s - g * c);
+            v.f[3] = r3 * ((s - c) - g * (c + s));
         } else {
             v.f[0] = v.f[1] = v.f[2] = v.f[3] = 0.0f;
         }
@@ -1012,62 +1051,138 @@ void Engine::clockChunk()
     }
 }
 
+int Engine::effectiveOs() const
+{
+    int os = qualityOverride > 0 ? qualityOverride : (P[P_QUALITY] ? 4 : 2); /* HIGH 4x, ECO 2x */
+    if (sr > 80000.0f && os > 1)
+        os = std::max(1, os / 2);
+    if (sr > 160000.0f)
+        os = 1;
+    return os;
+}
+
+float Engine::vcfBaseOct(const Voice &v) const
+{
+    const float transSemi = 12.0f * (float)(P[P_OCTAVE] - OCT_M) + (float)keyTrans;
+    const float atExpr = maxf(chPressureV, maxf(v.polyAt, mpeOn ? v.mpePress : 0.0f));
+    const float slideExpr = mpeOn ? v.mpeSlide : 0.0f;
+    return vcfCutS * 11.641f +
+           unit(P[P_VCF_KYBD]) * (v.pitch + transSemi - 36.0f) * (0.9985f / 12.0f) +
+           lfoMod * 3.875f * unit(P[P_VCF_MOD]) + bendS * unit(P[P_BEND_VCF]) * 1.955f +
+           atExpr * 1.6f + slideExpr * 2.2f + (v.own * vintageDriftScale) * 0.01f;
+}
+
 void Engine::lfoChunk()
 {
-    float dt = (float)CH / sr;
-    lfoPh += lfoHz(P[P_LFO_RATE], P[P_LFO_MODE]) * dt;
-    lfoWrapped = lfoPh >= 1.0f;
-    if (lfoWrapped) {
-        lfoPh -= std::floor(lfoPh);
-        lfoHeld = rndF(lfoSeed);
-    }
+    const float dt = (float)CH / sr;
+    const float hz = lfoHz(P[P_LFO_RATE], P[P_LFO_MODE]);
     /* sample-rate-invariant ~110 Hz LPF noise for LW_NOISE (exact discrete 1-pole variance match to 44.1 kHz) */
     const float nzA = 1.0f - std::exp(-2.0f * PI * 110.0f * dt);
     const float nzScale = std::sqrt(0.12472f * (2.0f - nzA) / maxf(nzA, 1e-6f));
     lfoNz = flushDn(lfoNz + (rndF(lfoSeed) * nzScale - lfoNz) * nzA);
-    float ph = lfoPh;
-    const float tri = ph < 0.25f ? 4.0f * ph : ph < 0.75f ? 2.0f - 4.0f * ph : 4.0f * ph - 4.0f;
+    const int wave = P[P_LFO_WAVE];
+
     /* lfoOut: normalized [-1, +1] for LED.
      * lfoTri: hardware-verified SH-01A/SH-101 triangle bus (PWM=LFO and Mod Wheel ALWAYS tap triangle, all 6 waves).
      * lfoMod: hardware-measured per-waveform scaling for VCO Mod & VCF Mod through ~75 Hz 1-pole CV bus smoother
      *         (SQUARE +-1.0, SAW/REV +-1.33, TRIANGLE ORIG [-2.20,+1.30] / ADV [-1.75,+1.75], RANDOM +-1.50). */
-    float rawMod = 0.0f;
-    switch (P[P_LFO_WAVE]) {
-    case LW_SAW:
-        lfoOut = 2.0f * ph - 1.0f;
-        rawMod = 1.33f * lfoOut;
-        break;
-    case LW_REVSAW:
-        lfoOut = 1.0f - 2.0f * ph;
-        rawMod = 1.33f * lfoOut;
-        break;
-    case LW_SQUARE:
-        lfoOut = ph < 0.5f ? 1.0f : -1.0f;
-        rawMod = lfoOut;
-        break;
-    case LW_RANDOM:
-        lfoOut = lfoHeld;
-        rawMod = 1.50f * lfoHeld;
-        break;
-    case LW_NOISE:
-        lfoOut = clampf(lfoNz * 1.6f, -1.0f, 1.0f);
-        rawMod = clampf(lfoNz * 2.1f, -1.5f, 1.5f);
-        break;
-    default:
-        lfoOut = tri;
-        rawMod = P[P_LFO_MODE] ? (1.75f * tri) : (1.75f * tri - 0.45f);
-        break;
+    if (!P[P_LFO_MODE]) {
+        lfoPh += hz * dt;
+        lfoWrapped = lfoPh >= 1.0f;
+        if (lfoWrapped) {
+            lfoPh -= std::floor(lfoPh);
+            lfoHeld = rndF(lfoSeed);
+        }
+        const float ph = lfoPh;
+        const float tri = (float)lfoTriAt(ph);
+        float rawMod = 0.0f;
+        switch (wave) {
+        case LW_SAW: lfoOut = 2.0f * ph - 1.0f; rawMod = 1.33f * lfoOut; break;
+        case LW_REVSAW: lfoOut = 1.0f - 2.0f * ph; rawMod = 1.33f * lfoOut; break;
+        case LW_SQUARE: lfoOut = ph < 0.5f ? 1.0f : -1.0f; rawMod = lfoOut; break;
+        case LW_RANDOM: lfoOut = lfoHeld; rawMod = 1.50f * lfoHeld; break;
+        case LW_NOISE:
+            lfoOut = clampf(lfoNz * 1.6f, -1.0f, 1.0f);
+            rawMod = clampf(lfoNz * 2.1f, -1.5f, 1.5f);
+            break;
+        default: lfoOut = tri; rawMod = 1.75f * tri - 0.45f; break;
+        }
+        lfoModState = lfoMod = rawMod;
+        lfoTriState = lfoTri = tri;
+        return;
     }
-    /* probe_15 verified: 75 Hz CV-bus LPF applies in LfoMode=ADV (non-NOISE); ORIG waves keep sharp edges and
-     * LW_NOISE is rate- and mode-independent (already band-limited by lfoNz). */
-    if (P[P_LFO_MODE]) {
-        const float cvLpf = 1.0f - std::exp(-2.0f * PI * 75.0f * dt);
-        lfoTri = flushDn(lfoTri + (tri - lfoTri) * cvLpf);
-        lfoMod = P[P_LFO_WAVE] != LW_NOISE ? flushDn(lfoMod + (rawMod - lfoMod) * cvLpf) : rawMod;
-    } else {
-        lfoMod = rawMod;
-        lfoTri = tri;
+
+    /* probe_15 verified: 75 Hz CV-bus LPF applies in LfoMode=ADV (non-NOISE); integrate the piecewise-linear
+     * waveform analytically through the 1-pole ODE and average over the chunk so harmonics above sr / (2 * CH)
+     * do not alias back into the modulation passband. */
+    const double dtd = (double)CH / (double)sr;
+    const double wc = 2.0 * 3.14159265358979323846 * 75.0;
+    const double dph = (double)hz * dtd;
+    double ph = (double)lfoPh;
+    double rem = dph;
+    double yTri = (double)lfoTriState, yMod = (double)lfoModState;
+    double accTri = 0.0, accMod = 0.0;
+    const bool filterMod = wave != LW_NOISE && wave != LW_TRI;
+    lfoWrapped = false;
+    while (rem > 0.0 && dph > 0.0) {
+        const double nxt = ph < 0.25 ? 0.25 : ph < 0.5 ? 0.5 : ph < 0.75 ? 0.75 : 1.0;
+        const double span = nxt - ph;
+        const bool hitBp = rem >= span;
+        const double step = hitBp ? span : rem;
+        if (step <= 0.0)
+            break;
+        const double p1 = hitBp ? nxt : ph + step;
+        const double h = (step / dph) * dtd;
+        stepCvLpfLinear(yTri, lfoTriAt(ph), lfoTriAt(p1), h, wc, accTri);
+        if (filterMod) {
+            double x0 = 0.0, x1 = 0.0;
+            if (wave == LW_SAW) {
+                x0 = 1.33 * (2.0 * ph - 1.0);
+                x1 = 1.33 * (2.0 * p1 - 1.0);
+            } else if (wave == LW_REVSAW) {
+                x0 = 1.33 * (1.0 - 2.0 * ph);
+                x1 = 1.33 * (1.0 - 2.0 * p1);
+            } else if (wave == LW_SQUARE) {
+                x0 = x1 = ph < 0.5 ? 1.0 : -1.0;
+            } else {
+                x0 = x1 = 1.50 * (double)lfoHeld;
+            }
+            stepCvLpfLinear(yMod, x0, x1, h, wc, accMod);
+        }
+        rem -= step;
+        if (hitBp && nxt >= 1.0) {
+            ph = 0.0;
+            lfoWrapped = true;
+            lfoHeld = rndF(lfoSeed);
+        } else {
+            ph = p1;
+        }
     }
+    lfoPh = (float)ph;
+    if (lfoPh >= 1.0f)
+        lfoPh = 0.0f;
+    lfoTriState = flushDn((float)yTri);
+    lfoTri = flushDn((float)(accTri / dtd));
+    const float phEnd = lfoPh;
+    switch (wave) {
+    case LW_SAW: lfoOut = 2.0f * phEnd - 1.0f; break;
+    case LW_REVSAW: lfoOut = 1.0f - 2.0f * phEnd; break;
+    case LW_SQUARE: lfoOut = phEnd < 0.5f ? 1.0f : -1.0f; break;
+    case LW_RANDOM: lfoOut = lfoHeld; break;
+    case LW_NOISE: lfoOut = clampf(lfoNz * 1.6f, -1.0f, 1.0f); break;
+    default: lfoOut = (float)lfoTriAt(phEnd); break;
+    }
+    if (wave == LW_NOISE) {
+        lfoModState = lfoMod = clampf(lfoNz * 2.1f, -1.5f, 1.5f);
+        return;
+    }
+    if (wave == LW_TRI) {
+        lfoModState = flushDn(1.75f * lfoTriState);
+        lfoMod = flushDn(1.75f * lfoTri);
+        return;
+    }
+    lfoModState = flushDn((float)yMod);
+    lfoMod = flushDn((float)(accMod / dtd));
 }
 
 /* --------------------------------------------------------------- the voice --- */
@@ -1075,7 +1190,9 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
 {
     const float dt = (float)CH / sr, isr = 1.0f / sr;
     /* portamento, and the slow wander of an analogue VCO */
-    v.pitch = v.glide > 0.0f ? v.pitch + (v.target - v.pitch) * v.glide : v.target;
+    if (v.glide && P[P_PORTA_MODE] == PM_OFF)
+        v.glide = false;
+    v.pitch = v.glide ? v.pitch + (v.target - v.pitch) * coef(portaSec(P[P_PORTA_TIME]), sr / (float)CH, 1.0f) : v.target;
     if (--v.driftN <= 0) {
         v.driftTo = rndF(v.seed) * 2.0f;
         v.driftN = (int)((0.3f + 0.5f * (float)(rndU(v.seed) & 1023u) / 1023.0f) / dt);
@@ -1092,11 +1209,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
                   ((float)P[P_TUNE] + microCents) * 0.01f + bendS * bendRange + mpeBendOffset +
                   lfoM * vcoMod * (0.97f + 19.24f * vcoMod * vcoMod) +
                   modS * lfoT * 8.90f * modDepth + (det + (v.drift + v.own) * vintageDriftScale) * 0.01f;
-    int os = qualityOverride > 0 ? qualityOverride : (P[P_QUALITY] ? 4 : 2); /* the rate the VCO and VCF run at: HIGH 4x, ECO 2x */
-    if (sr > 80000.0f && os > 1)
-        os = std::max(1, os / 2);
-    if (sr > 160000.0f)
-        os = 1;
+    const int os = effectiveOs();
     const float fos = sr * (float)os, iso = 1.0f / (float)os, wmax = 0.43f * fos, piOverFos = PI / fos;
     /* PULSE WIDTH: hardware-measured duty(x) = 0.4950 - 0.4645*x; LFO PWM taps triangle core bipolar (3%..97%) */
     const float pwAmt = unit(P[P_VCO_PW]);
@@ -1106,14 +1219,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     else if (P[P_VCO_PWM_SRC] == PS_ENV)
         pwTgt = clampf(0.4950f - 0.4570f * pwAmt * (v.env + v.envOvs), 0.030f, 0.495f);
     /* the VCF: hardware-calibrated SH-01A curve (probes 02, 19: 4.084 Hz * 2^(11.641*x) with 96 kHz ACB warping, KYBD C2=36) */
-    const float vcfX = vcfCutS;
-    const float vcfMod = unit(P[P_VCF_MOD]);
-    const float atExpr = maxf(chPressureV, maxf(v.polyAt, mpeOn ? v.mpePress : 0.0f));
-    const float slideExpr = mpeOn ? v.mpeSlide : 0.0f;
-    float oct0 = vcfX * 11.641f +
-                 unit(P[P_VCF_KYBD]) * (v.pitch + transSemi - 36.0f) * (0.9985f / 12.0f) +
-                 lfoM * 3.875f * vcfMod + bendS * unit(P[P_BEND_VCF]) * 1.955f +
-                 atExpr * 1.6f + slideExpr * 2.2f + (v.own * vintageDriftScale) * 0.01f;
+    const float oct0 = vcfBaseOct(v);
     const float ve = unit(P[P_VCF_ENV]);
     const float envOct = ve * (1.8024f + ve * (3.4965f + ve * (-1.1672f + ve * 3.5548f)));
     float tgt[NSM];
@@ -1290,12 +1396,10 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         const float nzSample = cur[SM_GN] * nzBuf[s] + 2e-5f * rndF(v.seed);
         float oct = cur[SM_CUT] + envOct * envOut;
         /* probe_21b verified: SH-01A VCF ceiling ~20.9 kHz (oct 12.50) prevents phantom 19 kHz self-osc while matching open Res=0 air */
-        float hzIdeal = 4.084f * fexp2(clampf(oct, -1.0f, 12.50f));
-        float hz = minf(hzIdeal / (1.0f + 2.4e-10f * hzIdeal * hzIdeal), wmax);
+        const float hz = vcfCutHz(oct, wmax);
         float g = tanW(minf(hz * piOverFos, 1.35f));
         const float kRaw = cur[SM_RES];
-        const float hf = hz * 1e-4f;
-        const float k = kRaw / (1.0f + 0.0450f * hf * hf * hf);
+        const float k = vcfEffK(kRaw, hz);
         const float dcRatio = (1.0f + 4.0f * k) / (1.0f + 4.0f * kRaw);
         const float makeup = (1.0f + kRaw * (0.814f - 0.0155f * kRaw)) * (0.75f + 0.25f * dcRatio);
         const float inv1pg = 1.0f / (1.0f + g);

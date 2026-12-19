@@ -1033,7 +1033,8 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
     engine.setStereoVoiceSpread(audioRt_.voiceSpread);
     engine.setPolyphonyLimitOverride(audioRt_.polyphonyLimit);
     engine.setVoiceStealMode(audioRt_.voiceStealPriority);
-    engine.setNotePriorityOverride(audioRt_.notePriority);
+    /* suite::NotePriorityMode (0=Last, 1=Low, 2=High) maps to Engine override (1..3); 0 stays Engine patch default. */
+    engine.setNotePriorityOverride(std::clamp(audioRt_.notePriority, 0, 2) + 1);
     engine.setPitchBendRangeOverride(audioRt_.pitchBendRangeOverride);
     const int qIdx = isNonRealtime() ? audioRt_.offlineQuality : audioRt_.realtimeQuality;
     engine.setQualityOverride(qIdx == 0 ? 1 : (qIdx == 2 ? 4 : 0));
