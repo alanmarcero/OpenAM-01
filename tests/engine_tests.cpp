@@ -1226,6 +1226,28 @@ int main(int argc, char **argv)
             CHECK(std::fabs(1200.0f * std::log2((fOff + 1e-6f) / 523.25f)) < 15.0f,
                   "PORTA mid-glide MODE->OFF did not snap to C5 (got %.1f Hz)", fOff);
         }
+
+        // AM01-05: the analog VCF has one self-oscillation pitch. ECO and HIGH at 44.1 kHz stay within 1 cent of 384 kHz.
+        {
+            auto selfOscHzAt = [](float sr, int os, int cut) {
+                Engine e;
+                e.prepare(sr);
+                e.setQualityOverride(os);
+                e.setPatch(patchWith({{P_MIX_SAW, 0}, {P_VCF_FREQ, cut}, {P_VCF_KYBD, 0},
+                                      {P_VCF_RES, 255}, {P_ENV_S, 255}}));
+                e.noteOn(60);
+                const auto b = renderBuf(e, sr, 0.6f);
+                return peakHzOf(b, (int)(0.2f * sr), (int)b.size(), sr, 1000.0f, 18000.0f);
+            };
+            for (const int cut : {245, 255}) {
+                const float ref = selfOscHzAt(384000.0f, 0, cut);
+                for (const int os : {2, 4}) {
+                    const float ct = 1200.0f * std::log2(selfOscHzAt(44100.0f, os, cut) / ref);
+                    CHECK(std::fabs(ct) < 1.0f, "VCF Cut=%d Res=255 self-osc 44.1 kHz %dx is %+.2f ct off 384 kHz (%.1f Hz)",
+                          cut, os, ct, ref);
+                }
+            }
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
