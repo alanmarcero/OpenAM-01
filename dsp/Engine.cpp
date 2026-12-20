@@ -268,6 +268,8 @@ void Engine::prepare(double sampleRate)
     lfoPh = lfoHeld = lfoOut = lfoNz = lfoTri = lfoMod = 0.0f;
     lfoTriState = lfoModState = 0.0f;
     lfoWrapped = false;
+    lfoTrigAt = -1;
+    lfoRelAt = -1;
     lfoPrevHigh = true;
     vcfCutS = unit(P[P_VCF_FREQ]);
     snapKnobs();
@@ -496,6 +498,8 @@ void Engine::keyDown(int note)
         lfoPh = 0.0f;
         lfoPrevHigh = true;
         lfoWrapped = false;
+        lfoTrigAt = -1;
+        lfoRelAt = -1;
     }
     const int prevNote = monoPick();
     if (nKeys < NKEYS)
@@ -909,6 +913,7 @@ void Engine::panic()
         v.osLast = 0;
         v.osJump = v.yLast[0] = v.yLast[1] = 0.0f;
         v.osMix = 1.0f;
+        v.osOutMix = 1.0f;
         v.ring.clear();
         v.smOk = false;
     }
@@ -1128,6 +1133,14 @@ void Engine::lfoChunk()
     double accTri = 0.0, accMod = 0.0;
     const bool filterMod = wave != LW_NOISE && wave != LW_TRI;
     lfoWrapped = false;
+    lfoTrigAt = -1;
+    lfoRelAt = -1;
+    if (dph > 0.0) {
+        if (ph < 0.5 && ph + dph >= 0.5)
+            lfoRelAt = (int)clampf((float)((0.5 - ph) / dph) * (float)CH, 0.0f, (float)(CH - 1));
+        if (ph + dph >= 1.0)
+            lfoTrigAt = (int)clampf((float)((1.0 - ph) / dph) * (float)CH, 0.0f, (float)(CH - 1));
+    }
     while (rem > 0.0 && dph > 0.0) {
         const double nxt = ph < 0.25 ? 0.25 : ph < 0.5 ? 0.5 : ph < 0.75 ? 0.75 : 1.0;
         const double span = nxt - ph;
@@ -1342,6 +1355,12 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     };
     float lvl = 0.0f;
     for (int s = 0; s < CH; s++) {
+        if (P[P_ENV_TRIG] == ET_LFO && v.gate) {
+            if (s == lfoTrigAt)
+                retrigger(v);
+            if (s == lfoRelAt && v.stage != ES_IDLE)
+                v.stage = ES_REL;
+        }
         for (int i = 0; i < NSM; i++)
             cur[i] += stp[i];
         /* the envelope: attack RC toward 2.0 asymptote, IR3R01 fast-attack overshoot, decay/release toward -0.018 rail */
@@ -1471,8 +1490,14 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
                 h.dp = yos[0];
             }
             // A rise to 4x adds os2 and its delay. Over one chunk, fade os1's input from the 2x samples to os2's output.
-            if (os == 4 && v.osLast > 0)
+            if (os == 4 && v.osLast > 1)
                 v.osMix = 0.0f;
+            // A rise out of 1x adds os1 (and os2 for 4x). Fade from the 1x sample to the decimated output.
+            if (os >= 2 && v.osLast == 1) {
+                v.osOutMix = 0.0f;
+                if (os == 4)
+                    v.osMix = 0.0f;
+            }
             v.osLast = os;
         }
         // A QUALITY drop removes a stage and its delay, so the samples into what is left step. Fade the step out.
@@ -1493,6 +1518,11 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
             y = v.os1.down(d0, d1);
         } else {
             y = os == 2 ? v.os1.down(yos[0], yos[1]) : yos[0];
+        }
+        if (v.osOutMix < 1.0f) {
+            const float w = 0.5f - 0.5f * std::cos(PI * v.osOutMix);
+            y = yos[0] + (y - yos[0]) * w;
+            v.osOutMix = minf(1.0f, v.osOutMix + 1.0f / (float)CH);
         }
         v.yLast[1] = v.yLast[0];
         v.yLast[0] = y;
@@ -1581,17 +1611,6 @@ void Engine::chunk()
     nzPinkA = flushDn(nzPinkA);
     nzPinkB = flushDn(nzPinkB);
     const bool lfoHigh = lfoPh < 0.5f;
-    if (P[P_ENV_TRIG] == ET_LFO) {                   /* LFO trigger: 50% duty gate while key held */
-        if (lfoWrapped) {
-            for (auto &v : V)
-                if (v.gate)
-                    retrigger(v);
-        } else if (!lfoHigh && lfoPrevHigh) {
-            for (auto &v : V)
-                if (v.gate && v.stage != ES_IDLE)
-                    v.stage = ES_REL;
-        }
-    }
     lfoPrevHigh = lfoHigh;
     std::memset(outL, 0, sizeof outL);
     std::memset(outR, 0, sizeof outR);

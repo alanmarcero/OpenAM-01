@@ -1468,9 +1468,12 @@ int main(int argc, char **argv)
         {
             auto gainStep = [](int block) {
                 std::vector<float> x(48000, 1.0f);
-                float g = 0.2f;
+                Glide g;
+                g.prepare(48000.0, 0.005f);
+                float init = 0.2f;
+                smoothGain(&init, &init, 1, g, 0.2f);
                 for (int d = 0; d < (int)x.size(); d += block)
-                    smoothGain(x.data() + d, x.data() + d, std::min(block, (int)x.size() - d), g, 1.0f, 48000.0f);
+                    smoothGain(x.data() + d, x.data() + d, std::min(block, (int)x.size() - d), g, 1.0f);
                 return x;
             };
             const auto ref = gainStep(64);
@@ -1484,7 +1487,15 @@ int main(int argc, char **argv)
             const auto t10 = std::find_if(ref.begin(), ref.end(), [](float v) { return v >= 0.28f; }) - ref.begin();
             const auto t90 = std::find_if(ref.begin(), ref.end(), [](float v) { return v >= 0.92f; }) - ref.begin();
             const float riseMs = (float)(t90 - t10) / 48.0f;
-            CHECK(std::fabs(riseMs - 11.0f) < 0.5f, "master gain 10-90%% rise %.2f ms (want 11.0 +- 0.5)", riseMs);
+            CHECK(std::fabs(riseMs - 4.0f) < 0.2f, "master gain 10-90%% rise %.2f ms (want 4.0 +- 0.2)", riseMs);
+            CHECK(ref[239] == 1.0f, "master gain lands exactly on target after 5 ms (got %.7f)", ref[239]);
+            Glide gm;
+            gm.prepare(48000.0, 0.005f);
+            float s = 1.0f;
+            smoothGain(&s, &s, 1, gm, 1.0f);
+            std::vector<float> mute(240, 1.0f);
+            smoothGain(mute.data(), mute.data(), (int)mute.size(), gm, 0.0f);
+            CHECK(mute.back() == 0.0f, "master mute lands on exact 0.0 after 5 ms (got %.7e)", mute.back());
         }
 
         // AM01-14: after panic(), a drop to 1x must not offset the next note with the old note's samples.

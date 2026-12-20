@@ -805,7 +805,7 @@ void Am01Processor::prepareToPlay(double sampleRate, int)
     patchQueue_.push(currentProgram());
     for (int i = NPATCH; i < NPARAM; i++)
         sent[i] = -1;
-    lastGain = -1.0f;
+    masterGain_.prepare(preparedRate_, 0.005f);
     ccVolScale_ = 1.0f;
     ccExprScale_ = 1.0f;
     syncLatencyIfNeeded();
@@ -826,7 +826,7 @@ void Am01Processor::reset()
     }
     for (int i = 0; i < NPARAM; i++)
         sent[i] = -1;
-    lastGain = -1.0f;
+    masterGain_.prepare(preparedRate_, 0.005f);
 }
 
 void Am01Processor::handleMidi(const juce::MidiMessage &m, bool ccConsumed)
@@ -1037,6 +1037,18 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
 
     // Wait-free RT settings & tuning updates
     audioRt_ = rtSettingsBuf_.read();
+    // Release held notes and pedal if a MIDI routing setting changes so note-offs are never stranded.
+    if (audioRt_.midiChannelFilter != lastMidiFilter_ || audioRt_.scaleLockType != lastScaleType_
+        || audioRt_.scaleLockRoot != lastScaleRoot_ || audioRt_.mpeEnabled != lastMpeEnabled_
+        || audioRt_.sustainInverted != lastSustainInv_) {
+        lastMidiFilter_ = audioRt_.midiChannelFilter;
+        lastScaleType_ = audioRt_.scaleLockType;
+        lastScaleRoot_ = audioRt_.scaleLockRoot;
+        lastMpeEnabled_ = audioRt_.mpeEnabled;
+        lastSustainInv_ = audioRt_.sustainInverted;
+        engine.resetControllers();
+        engine.allOff();
+    }
     const auto &tun = tuningBuf_.read();
     engine.setMpeConfig(audioRt_.mpeEnabled, static_cast<float>(audioRt_.mpePitchBendRange));
     engine.setMasterTuneCents(tun.masterCents);
@@ -1181,9 +1193,7 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
     // Panel volume + CC 7 / CC 11 + Safety Limiter + Master Trim
     const float vol = midiCc.valueFor("volume");
     const float gain = vol * vol * 2.0f * ccVolScale_ * ccExprScale_;
-    if (lastGain < 0.0f)
-        lastGain = gain;
-    smoothGain(L, R, n, lastGain, gain, (float)preparedRate_);
+    smoothGain(L, R, n, masterGain_, gain);
 
     const auto limMode = audioRt_.zeroLatencyMode
                              ? (audioRt_.limiterMode == static_cast<int>(suite::SafetyLimiter::Mode::Lookahead)
