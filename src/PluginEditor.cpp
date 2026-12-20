@@ -1961,6 +1961,7 @@ void Am01Editor::toggleBrowser()
         cb.onRenameUserBank = [this](const juce::String &id, const juce::String &n) { proc.renameUserBank(id, n); if (browser_) browser_->reload(); };
         cb.onDuplicateUserBank = [this](const juce::String &id) { proc.duplicateUserBank(id); if (browser_) browser_->reload(); };
         cb.onDeleteUserBank = [this](const juce::String &id) { proc.deleteUserBank(id); if (browser_) browser_->reload(); };
+        cb.onRescan = [this] { proc.rescanUser(); };
         cb.onClose = [this] { resized(); };
 
         browser_ = std::make_unique<suite::PatchBrowserComponent>(proc.patchManager(), std::move(cb));

@@ -225,14 +225,16 @@ void Am01Processor::loadUserPrograms()
     std::vector<Program> progs;
     std::vector<juce::File> found;
     auto root = patchFolder();
-    auto files = root.findChildFiles(juce::File::findFiles, true, "*.PRM;*.prm");
-    files.sort();
-    for (auto &f : files) {
+    const auto zipCache = patchManager_.zipCacheDirectory();
+    const auto files = suite::PatchBankManager::collectPatchFiles(root, ".prm", zipCache, true);
+    for (const auto &f : files) {
         juce::MemoryBlock mb;
         if (f.getFileName().startsWith("._") || f.getSize() > 65536 || !f.loadFileAsData(mb))
             continue;
         Program p;
-        std::snprintf(p.name, NAME_LEN, "%s", nameOf(f, root).substring(0, NAME_LEN - 1).toRawUTF8());
+        const bool fromZip = (zipCache != juce::File() && f.isAChildOf(zipCache));
+        std::snprintf(p.name, NAME_LEN, "%s",
+                      nameOf(f, fromZip ? f.getParentDirectory() : root).substring(0, NAME_LEN - 1).toRawUTF8());
         if (prmParse((const char *)mb.getData(), mb.getSize(), p)) {
             progs.push_back(p);
             found.push_back(f);
@@ -402,20 +404,35 @@ void Am01Processor::refreshPatchBanks()
     userRoot.originalIndex = 1;
     userRoot.folderPath = root;
 
+    const auto zipCache = patchManager_.zipCacheDirectory();
     std::map<juce::String, suite::BankRecord> subBanks;
     for (size_t i = 0; i < userPrograms.size() && i < userFiles.size(); ++i) {
         const auto &f = userFiles[i];
         const auto parent = f.getParentDirectory();
+        const bool fromZip = (zipCache != juce::File() && f.isAChildOf(zipCache));
         suite::PatchRecord rec;
         rec.name = userPrograms[i].name;
         rec.slotIndex = NFACTORY + (int)i;
         rec.nativeCategory = (userPrograms[i].p[P_ASSIGN] == AS_POLY) ? "Poly" : "Mono";
         rec.stdCategory = suite::mapNativeCategoryToStandard(rec.nativeCategory, rec.name);
         rec.contentHash = suite::fnv1a64(userPrograms[i].p, sizeof(userPrograms[i].p));
-        rec.readOnly = false;
+        rec.readOnly = fromZip;
         rec.sourceFile = f;
 
-        if (parent == root) {
+        if (fromZip) {
+            const auto bid = juce::String("user_zip");
+            auto &b = subBanks[bid];
+            if (b.id.isEmpty()) {
+                b.id = bid;
+                b.name = "ZIP Archives";
+                b.kind = suite::BankKind::User;
+                b.readOnly = true;
+                b.folderPath = zipCache;
+            }
+            rec.bankId = bid;
+            rec.uri = bid + "::" + juce::String((int)i) + "::" + f.getFileNameWithoutExtension();
+            b.patches.push_back(std::move(rec));
+        } else if (parent == root) {
             rec.bankId = userRoot.id;
             rec.bankIndex = 1;
             rec.uri = "user_root::" + f.getFileNameWithoutExtension();
@@ -456,6 +473,44 @@ void Am01Processor::refreshPatchBanks()
     for (auto &kv : subBanks) {
         kv.second.originalIndex = idx++;
         banks.push_back(std::move(kv.second));
+    }
+    for (const auto &src : patchManager_.externalSources()) {
+        if (!src.enabled)
+            continue;
+        const juce::File target(src.path);
+        if (!target.exists())
+            continue;
+        suite::BankRecord extBank;
+        extBank.id = "ext_" + src.id;
+        extBank.name = target.getFileNameWithoutExtension();
+        extBank.kind = suite::BankKind::User;
+        extBank.readOnly = true;
+        extBank.originalIndex = idx++;
+        extBank.folderPath = target;
+        const auto files = suite::PatchBankManager::collectPatchFiles(target, ".prm", zipCache, true);
+        int slot = 0;
+        for (const auto &f : files) {
+            juce::MemoryBlock mb;
+            if (f.getFileName().startsWith("._") || f.getSize() > 65536 || !f.loadFileAsData(mb))
+                continue;
+            Program p;
+            std::snprintf(p.name, NAME_LEN, "%s", f.getFileNameWithoutExtension().substring(0, NAME_LEN - 1).toRawUTF8());
+            if (!prmParse((const char *)mb.getData(), mb.getSize(), p))
+                continue;
+            suite::PatchRecord rec;
+            rec.uri = extBank.id + "::" + juce::String(slot++) + "::" + f.getFileNameWithoutExtension();
+            rec.bankId = extBank.id;
+            rec.bankIndex = extBank.originalIndex;
+            rec.slotIndex = -1;
+            rec.name = p.name;
+            rec.nativeCategory = (p.p[P_ASSIGN] == AS_POLY) ? "Poly" : "Mono";
+            rec.stdCategory = suite::mapNativeCategoryToStandard(rec.nativeCategory, rec.name);
+            rec.contentHash = suite::fnv1a64(p.p, sizeof(p.p));
+            rec.readOnly = true;
+            rec.sourceFile = f;
+            extBank.patches.push_back(std::move(rec));
+        }
+        banks.push_back(std::move(extBank));
     }
     patchManager_.setBanks(std::move(banks));
 }
