@@ -599,7 +599,7 @@ struct RtSettings
     float velocityCurve = 0.0f;
     float aftertouchCurve = 0.0f;
     bool sustainInverted = false;
-    int pitchBendRangeOverride = 0; // 0 = Patch Default
+    int pitchBendRangeOverride = 2; // semitones; 0 = the patch's BENDER VCO (most SH-01A patches leave it at 0: no bend)
 
     bool mpeEnabled = false;
     bool mpeLowerZone = true;
