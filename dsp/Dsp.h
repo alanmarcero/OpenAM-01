@@ -78,15 +78,38 @@ inline float softKnee(float x, float thresh, float span)
     float s = thresh + span * (t * (27.0f + t2) / (27.0f + 9.0f * t2));
     return x > 0.0f ? s : -s;
 }
-// The master gain. A per-sample one-pole (5 ms) takes the same time at any host block size.
-inline void smoothGain(float *L, float *R, int n, float &g, float target, float sr)
+// A linear ramp of fixed length: it reaches each new target (including 0) in len samples at any block size.
+struct Glide {
+    float y = -1.0f, to = 0.0f, step = 0.0f;
+    int len = 1, left = 0;
+    void prepare(double sr, float sec)
+    {
+        len = (int)std::lround(maxf(sec * (float)sr, 1.0f));
+        y = -1.0f;
+        left = 0;
+    }
+    float next(float target)
+    {
+        if (y < 0.0f) {
+            y = to = target;
+            left = 0;
+        } else if (std::fabs(target - to) > 0.0f) {
+            to = target;
+            step = (to - y) / (float)len;
+            left = len;
+        }
+        if (left > 0)
+            y = --left > 0 ? y + step : to;
+        return y;
+    }
+};
+inline void smoothGain(float *L, float *R, int n, Glide &g, float target)
 {
-    const float k = 1.0f - std::exp(-1.0f / (0.005f * sr));
     for (int i = 0; i < n; i++) {
-        g += (target - g) * k;
-        L[i] *= g;
+        const float v = g.next(target);
+        L[i] *= v;
         if (R != L)
-            R[i] *= g;
+            R[i] *= v;
     }
 }
 inline uint32_t rndU(uint32_t &s)

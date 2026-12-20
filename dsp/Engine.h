@@ -110,6 +110,7 @@ private:
         int osLast = 0;                              // the oversampling factor of the last sample
         float osJump = 0.0f, yLast[2] = {};          // the step a QUALITY drop leaves (fading out); the last two outputs
         float osMix = 1.0f;                          // after a rise to 4x: os2's share of the samples into os1
+        float osOutMix = 1.0f;                       // after a rise out of 1x: decimated output share
         float sm[12] = {};
         bool smOk = false;
         float fade = 1.0f;                           /* (taken while it sounds: out quickly, then the new note) */
@@ -155,6 +156,7 @@ private:
     float lfoPh = 0.0f, lfoHeld = 0.0f, lfoOut = 0.0f, lfoTri = 0.0f, lfoMod = 0.0f, lfoNz = 0.0f;
     float lfoTriState = 0.0f, lfoModState = 0.0f;
     bool lfoWrapped = false, lfoPrevHigh = true;
+    int lfoTrigAt = -1, lfoRelAt = -1;
     /* the clock */
     double pos = 0.0;
     float bpmCur = 120.0f;

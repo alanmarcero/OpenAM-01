@@ -141,10 +141,15 @@ private:
     std::atomic<float> *raw[am::NPARAM] = {};
     int16_t sent[am::NPARAM] = {};
     int program = 0;
-    float lastGain = -1.0f;
+    am::Glide masterGain_;
     float ccVolScale_ = 1.0f;
     float ccExprScale_ = 1.0f;
     double preparedRate_ = 48000.0;
+    int lastMidiFilter_ = 0;
+    int lastScaleType_ = 0;
+    int lastScaleRoot_ = 0;
+    bool lastMpeEnabled_ = false;
+    bool lastSustainInv_ = false;
     int reportedLatency_ = 0;
 
     mutable std::mutex liveMutex_;
