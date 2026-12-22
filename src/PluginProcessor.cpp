@@ -77,7 +77,9 @@ Am01Processor::Am01Processor()
     for (int p = 0; p < NPARAM; p++) {
         params[p] = apvts.getParameter(PARAMS[p].id);
         raw[p] = apvts.getRawParameterValue(PARAMS[p].id);
+        ccEntries_[p] = midiCc.findEntry(raw[p]);
     }
+    ccVolume_ = midiCc.findEntry("volume");
     (void)suite::StandaloneAudioBridge::instance();
     extendedSettings_.qwertyCaptureEnabled = (wrapperType == wrapperType_Standalone);
     extendedSettings_.rt.vintageDrift = 0.5f; // maps 0.5 -> 1.0x calibrated hardware drift
@@ -111,7 +113,7 @@ Am01Processor::~Am01Processor()
     lastSession_.shutdown();
 }
 
-int Am01Processor::value(int p) const { return (int)std::lround(midiCc.valueFor(raw[p])); }
+int Am01Processor::value(int p) const { return (int)std::lround(MidiCcMapping::valueForEntry(ccEntries_[p])); }
 void Am01Processor::setValue(int p, int v)
 {
     auto *q = params[p];
@@ -1253,7 +1255,7 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
     postFx_.process(L, R, n, audioRt_.postFx, bpm);
 
     // Panel volume + CC 7 / CC 11 + Safety Limiter + Master Trim
-    const float vol = midiCc.valueFor("volume");
+    const float vol = MidiCcMapping::valueForEntry(ccVolume_);
     const float gain = vol * vol * 2.0f * ccVolScale_ * ccExprScale_;
     smoothGain(L, R, n, masterGain_, gain);
 
@@ -1285,7 +1287,12 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
     beatLed.store(engine.clockBeat(), std::memory_order_relaxed);
     bpmNow.store(engine.bpmNow(), std::memory_order_relaxed);
     lfoNow.store(engine.lfoValue(), std::memory_order_relaxed);
-    seqOut_.publish(engine.seq());
+    const auto &curSeq = engine.seq();
+    if (!hasPublishedSeq_ || std::memcmp(&curSeq, &lastPublishedSeq_, sizeof(curSeq)) != 0) {
+        lastPublishedSeq_ = curSeq;
+        hasPublishedSeq_ = true;
+        seqOut_.publish(curSeq);
+    }
 
     peakL.store(safetyLimiter_.peakL(), std::memory_order_relaxed);
     peakR.store(safetyLimiter_.peakR(), std::memory_order_relaxed);

@@ -381,6 +381,16 @@ int main(int argc, char **argv)
         CHECK(stereoDiff(100) > 0.05f, "UNISON spread 100%% is not stereo");
         CHECK(stereoDiff(0, 1, 1) > 0.05f, "Global spread should widen the Analog stack");
         CHECK(std::fabs(stereoDiff(0, 1, 1) - stereoDiff(100, 1)) < 1e-6f, "Global and panel spread should place the same voices");
+        for (int n : {4, 8, 16, 24}) {
+            double sum = 0.0, sq = 0.0;
+            for (int s = 0; s < n; ++s) {
+                const double p = openam_unison::pan(s, n);
+                sum += p;
+                sq += p * p;
+            }
+            CHECK(openam_unison::pan(0, n) == 0.0f && std::fabs(sum) < 1e-6 && std::fabs(sq / n - 0.5) < 1e-5,
+                  "Analog pan balance/width for %d voices (sum=%.6f meanSq=%.6f)", n, sum, sq / n);
+        }
 
         e.setAnalogUnison(1, 1.0f, 1.0f);
         e.setParam(P_UNISON_VOICES, 8);

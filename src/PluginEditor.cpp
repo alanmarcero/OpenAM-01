@@ -514,6 +514,8 @@ public:
     }
     void mouseWheelMove(const juce::MouseEvent &e, const juce::MouseWheelDetails &w) override
     {
+        if (!panel.proc.extendedSettings().scrollWheelEnabled)
+            return;
         if (isPitch || std::abs(w.deltaY) < 1e-6f)
             return;
         const float step = e.mods.isShiftDown() ? 0.01f : 0.05f;
@@ -806,9 +808,15 @@ public:
     {
         drawLcd(g, getLocalBounds().toFloat(), panel.lcdLine(0, isMouseOver()), panel.lcdLine(1), isMouseOver());
     }
-    void mouseDown(const juce::MouseEvent &) override { panel.patchMenu(getScreenBounds()); }
+    void mouseDown(const juce::MouseEvent &e) override
+    {
+        if (!isMenuTrigger(e))
+            panel.patchMenu(getScreenBounds());
+    }
     void mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w) override
     {
+        if (!panel.proc.extendedSettings().scrollWheelEnabled)
+            return;
         int d = w.deltaY > 0 ? -1 : w.deltaY < 0 ? 1 : 0;
         if (d)
             panel.stepPatch(d);
@@ -1657,7 +1665,8 @@ void Panel::paint(juce::Graphics &g)
         frame.drawImageAt(background, 0, 0);
     }
     addEmissiveBloom(litFrame_, bloomSrc_, bloomTmp_, *this, area);
-    g.drawImage(litFrame_, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
+    const int srcH = juce::jlimit(1, litFrame_.getHeight(), (int)std::lround((float)visiblePanelHeight() * backgroundScale));
+    g.drawImage(litFrame_, 0, 0, getWidth(), getHeight(), 0, 0, litFrame_.getWidth(), srcH);
 }
 
 void Panel::timerCallback()
