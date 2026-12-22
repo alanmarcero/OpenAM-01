@@ -139,7 +139,11 @@ private:
     suite::SafetyLimiter safetyLimiter_;
     juce::RangedAudioParameter *params[am::NPARAM] = {};
     std::atomic<float> *raw[am::NPARAM] = {};
+    const MidiCcMapping::Entry *ccEntries_[am::NPARAM] = {};
+    const MidiCcMapping::Entry *ccVolume_ = nullptr;
     int16_t sent[am::NPARAM] = {};
+    am::SeqData lastPublishedSeq_{};
+    bool hasPublishedSeq_ = false;
     int program = 0;
     am::Glide masterGain_;
     float ccVolScale_ = 1.0f;
