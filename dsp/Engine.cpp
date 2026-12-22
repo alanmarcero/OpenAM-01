@@ -1425,8 +1425,8 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     const float rail = 0.74f * (1.0f + 0.03f * trim(8));
     const float cardGain = 1.0f + 0.046f * trim(9);
     auto f4 = [&v, rail](float x, float G, float G2, float G3, float G4, float inv1pg, float fourK, float invLin) {
-        constexpr float FB_T = 0.113f, FB_W = 0.190f, INV_FBW = 1.0f / FB_W;
-        constexpr float L_OTA = 2.27f, INV_LOTA = 1.0f / L_OTA;
+        static constexpr float FB_T = 0.113f, FB_W = 0.190f, INV_FBW = 1.0f / FB_W;
+        static constexpr float L_OTA = 2.27f, INV_LOTA = 1.0f / L_OTA;
         x = softKnee(x, rail, 0.19f);
         float u = 0.0f;
         if (fourK < 1e-5f) {
