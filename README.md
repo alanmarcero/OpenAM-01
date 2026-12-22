@@ -19,6 +19,7 @@ All plugins in this collection are in beta. The Windows build is the main releas
 - Optical bloom on the LEDs, the LCD, and the bank digits. The panel paint stays matte.
 - Assign modes: MONO, UNISON, POLY (4 to 24 voices in steps of 4 via MENU), and CHORD (up to 4 voice offsets).
 - Dedicated UNISON panel section with variable voice count (2 to 24 voices, default 4), live detune (0 to 50 cents), MONO/POLY unison toggle (up to 96 pooled voices with HOLD/sustain support), and constant-power stereo pan spread (0 to 100%).
+- In **Extended Settings → Tuning & Voice → Unison Model**, choose **Analog (60% detune)** for a tighter stack or **Analog (full detune)** for the full knob range. At four or more voices, **Unison Vintage** varies the oscillators, filters, envelopes and amplifiers. **Unison Body** steadies the fundamental and sub without narrowing the whole stack. **Classic** is the default for new and existing sessions.
 - Portamento (off, auto/legato, on), bender VCO and VCF depths, mod-wheel LFO depth, and an SH-101-inspired 32-key onscreen keyboard (F2-C5) with a spring-return PITCH wheel and a latching MOD wheel, TRANSPOSE L/M/H, KEY TRANSPOSE, and master TUNE.
 - Arpeggiator (up, up/down, down, 1 or 2 octaves, scale) and 100-step sequencer (LOAD from keys, REST, LEGATO, PLAY), both synced to DAW host tempo or internal TEMPO.
 - Grey, red, and blue panel color options in MENU (matching the three SH-01A editions).
