@@ -376,16 +376,16 @@ private:
     juce::Component *buildTuningTab()
     {
         auto *page = new juce::Component();
-        int y = 10;
+        int x = 12, y = 10, labelWidth = 160;
 
         auto addSlider = [&](const juce::String &lblTxt, double lo, double hi, double step, double val, std::function<void(double)> fn) {
             auto *l = new juce::Label({}, lblTxt);
-            l->setBounds(12, y, 160, 22);
+            l->setBounds(x, y, labelWidth, 22);
             page->addAndMakeVisible(l);
             auto *s = new juce::Slider(juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight);
             s->setRange(lo, hi, step);
             s->setValue(val, juce::dontSendNotification);
-            s->setBounds(176, y, 200, 22);
+            s->setBounds(x + labelWidth + 4, y, 200, 22);
             s->onValueChange = [s, cbFn = std::move(fn)]() { cbFn(s->getValue()); };
             page->addAndMakeVisible(s);
             y += 28;
@@ -404,13 +404,13 @@ private:
 
         auto addCombo = [&](const juce::String &lblTxt, const juce::StringArray &items, int curIdx, std::function<void(int)> fn) {
             auto *l = new juce::Label({}, lblTxt);
-            l->setBounds(12, y, 160, 22);
+            l->setBounds(x, y, labelWidth, 22);
             page->addAndMakeVisible(l);
             auto *cb = new juce::ComboBox();
             for (int i = 0; i < items.size(); ++i)
                 cb->addItem(items[i], i + 1);
             cb->setSelectedId(curIdx + 1, juce::dontSendNotification);
-            cb->setBounds(176, y, 200, 22);
+            cb->setBounds(x + labelWidth + 4, y, 200, 22);
             cb->onChange = [cb, cbFn = std::move(fn)]() { cbFn(cb->getSelectedId() - 1); };
             page->addAndMakeVisible(cb);
             y += 28;
@@ -463,6 +463,16 @@ private:
         rstBtn->setBounds(rx, 150, 180, 24);
         rstBtn->onClick = [this]() { if (cb_.onResetTuning) cb_.onResetTuning(); };
         page->addAndMakeVisible(rstBtn);
+
+        x = rx;
+        labelWidth = 112;
+        y = 186;
+        addCombo("Unison Model:", {"Classic", "Analog (60% detune)", "Analog (full detune)"}, settings_.rt.unisonModel,
+                 [this](int idx) { settings_.rt.unisonModel = idx; emitChange(); });
+        addSlider("Unison Vintage:", 0.0, 1.0, 0.01, settings_.rt.unisonVintage,
+                  [this](double v) { settings_.rt.unisonVintage = static_cast<float>(v); emitChange(); });
+        addSlider("Unison Body:", 0.0, 1.0, 0.01, settings_.rt.unisonBody,
+                  [this](double v) { settings_.rt.unisonBody = static_cast<float>(v); emitChange(); });
 
         return page;
     }

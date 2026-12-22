@@ -6,6 +6,7 @@
 
 namespace am
 {
+static constexpr float SUB2P[4] = {0.71f, 0.36f, 0.36f, -1.43f};
 /* ------------------------------------------------------------------ tables --- */
 const float *blepTables()
 {
@@ -275,6 +276,9 @@ void Engine::prepare(double sampleRate)
     snapKnobs();
     hasLastPitch = false;
     gpos = CH;
+    sumStage = {};
+    analogTime = 0.0;
+    thermal = 0.0f;
     midiOutCount = 0;
     blockRenderPos = 0;
 }
@@ -624,24 +628,99 @@ int Engine::stackNotes(int note, int *notes, float *detPos, float *panPos) const
     }
 }
 
+void Engine::setAnalogUnison(int model, float vintage, float body)
+{
+    unison = {model, clampf(vintage, 0.0f, 1.0f), clampf(body, 0.0f, 1.0f)};
+}
+
+void Engine::assignStack(int note, int count, const int *indices, bool legato)
+{
+    if (count < 1)
+        return;
+    const bool analog = unison.model && count >= 4;
+    const bool subOnly = P[P_MIX_SUB] && !P[P_MIX_SAW] && !P[P_MIX_PULSE];
+    const int divider = P[P_MIX_SUB_TYPE] == ST_1OCT ? 2 : 4;
+    const int octaves = RANGE_OCTAVES[P[P_VCO_RANGE]] + P[P_OCTAVE] - OCT_M;
+    const float pitch = static_cast<float>(note + 12 * octaves + keyTrans);
+    const float hz = hzOf(pitch);
+    const bool sameStack = analog && legato && !indices && V[0].stack == count;
+    bool select = analog && !legato && P[P_PORTA_MODE] != PM_ON;
+    float phases[MAXV];
+    int slots[MAXV];
+    for (int j = 0; j < count; ++j) {
+        const int index = indices ? indices[j] : j;
+        Voice &v = V[index];
+        slots[j] = sameStack ? v.slot : j;
+        v.stack = count;
+        if (!analog || v.gate || v.stage != ES_IDLE || v.pendNote >= 0) {
+            select = false;
+            continue;
+        }
+
+        // Skip the muted oscillator forward in constant time, including divider carries.
+        if (!v.used) {
+            v.ph = 0.5f + 0.5f * openam_unison::trim(static_cast<uint32_t>(index), 13);
+            v.subN = (int)((1.0f + openam_unison::trim(static_cast<uint32_t>(index), 14)) * 2.0f) & 3;
+            v.sub = (v.subN & 1) ? -1.0f : 1.0f;
+        }
+        const double inc = v.sm[SM_INC] > 0.0f ? v.sm[SM_INC] : hz / sr;
+        const double phase = v.ph + inc * static_cast<double>(v.idleSamples);
+        const uint64_t wraps = static_cast<uint64_t>(phase);
+        v.ph = static_cast<float>(phase - std::floor(phase));
+        v.subN = (v.subN + int(wraps & 3)) & 3;
+        if (divider == 2 && (wraps & 1))
+            v.sub = -v.sub;
+        if (divider == 4)
+            v.sub = P[P_MIX_SUB_TYPE] == ST_2OCT ? (v.subN < 2 ? 1.0f : -1.0f) : SUB2P[v.subN];
+        phases[j] = v.ph;
+        if (subOnly) {
+            const int cycle = divider == 4 ? v.subN : int(v.sub < 0.0f);
+            phases[j] = (v.ph + static_cast<float>(cycle)) / static_cast<float>(divider);
+        }
+    }
+    if (select)
+        openam_unison::chooseSlots(slots, phases, count, subOnly ? hz / static_cast<float>(divider) : hz,
+                                   P[P_UNISON_DETUNE], unison, ageN + 1);
+    for (int j = 0; j < count; ++j)
+        V[indices ? indices[j] : j].slot = slots[j];
+}
+
 void Engine::monoTo(int note, bool legato, bool allowRetrig)
 {
     int notes[MAXV];
     float detPos[MAXV], panPos[MAXV];
     const int n = note < 0 ? 0 : stackNotes(note, notes, detPos, panPos);
-    const float gain = P[P_ASSIGN] == AS_UNISON ? unisonGain(n, false) : 1.0f;
+    const bool stacking = P[P_ASSIGN] == AS_UNISON;
+    const bool resize = stacking && unison.model && legato && !allowRetrig && n > 0 && std::max(n, V[0].stack) >= 4;
+    if (stacking)
+        assignStack(note, n, nullptr, legato);
+    const float gain = stacking ? unisonGain(n, false) : 1.0f;
     const int pm = P[P_PORTA_MODE];
     for (int j = 0; j < MAXV; j++) {
         Voice &v = V[j];
         const bool mine = v.key == K_STACK && v.gate;
         if (j >= n) {
-            if (mine)
+            if (mine) {
                 release(v);
+                if (resize)
+                    v.fade = 0.9999f;
+            }
             continue;
         }
+        if (!stacking)
+            v.stack = 1;
         const bool cont = legato && mine;
         const bool canGlide = hasLastPitch && (pm == PM_ON || (pm == PM_AUTO && cont));
         startVoice(v, K_STACK, notes[j], detPos[j], panPos[j], gain, cont, canGlide, allowRetrig);
+        if (resize && !cont) {
+            // Join the held envelope and keep the new oscillator's own phase.
+            v.pitch = V[0].pitch;
+            v.stage = V[0].stage;
+            v.env = V[0].env;
+            v.envOvs = V[0].envOvs;
+            v.amp = V[0].amp;
+            v.stackGain = 0.0f;
+        }
     }
     if (note >= 0) {
         lastPitch = (float)note;
@@ -662,6 +741,7 @@ void Engine::polyOn(int key, int note)
         return;
     const int pm = P[P_PORTA_MODE];
     const bool glide = hasLastPitch && (pm == PM_ON || (pm == PM_AUTO && nKeys > 1));
+    assignStack(note, got, chosen, false);
     const float gain = unisonGain(got, true);
     const uint32_t noteAge = ++ageN;
     for (int j = 0; j < got; j++) {
@@ -784,6 +864,11 @@ void Engine::startVoice(Voice &v, int key, int note, float detPos, float panPos,
     v.note = note;
     v.detPos = detPos;
     v.panPos = panPos;
+    v.idleSamples = 0;
+    if (v.stage == ES_IDLE) {
+        v.body = {};
+        v.stackGain = gain;
+    }
     v.gain = gain;
     v.midiCh = curNoteCh;
     v.vel = curNoteVel;
@@ -931,6 +1016,9 @@ void Engine::panic()
     loading = false;
     hasLastPitch = false;
     gpos = CH;
+    sumStage = {};
+    analogTime = 0.0;
+    thermal = 0.0f;
     midiOutCount = 0;
 }
 
@@ -1217,7 +1305,22 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     }
     v.drift += (v.driftTo - v.drift) * (1.0f - std::exp(-dt / 0.4f));
     const float lfoT = lfoTri, lfoM = lfoMod, vcoMod = vcoModS, modDepth = unit(P[P_MOD_DEPTH]);
-    const float det = v.detPos * (float)P[P_UNISON_DETUNE];
+    const bool analog = unison.model && v.stack >= 4;
+    const float vintage = analog ? unison.vintage : 0.0f;
+    const auto card = static_cast<uint32_t>(&v - V);
+    const auto trim = [card, vintage](uint32_t lane) {
+        if (vintage <= 0.0f)
+            return 0.0f;
+        return vintage * openam_unison::trim(card, lane);
+    };
+    const float detPos = analog ? unison.detune(v.slot, v.stack) : v.detPos;
+    const float det = detPos * (float)P[P_UNISON_DETUNE];
+    float calibration = (v.drift + v.own) * vintageDriftScale;
+    if (analog) {
+        calibration = 1.2f * trim(0) + 0.24f * trim(1) * (v.pitch - 60.0f) / 12.0f;
+        const float drift = 0.7f * openam_unison::wander(card, analogTime);
+        calibration += vintage * (drift + thermal) * vintageDriftScale;
+    }
     const float transSemi = 12.0f * (float)(P[P_OCTAVE] - OCT_M) + (float)keyTrans;
     const float bendRange = bendRangeOverride > 0 ? (float)bendRangeOverride : minf(24.0f, (float)P[P_BEND_VCO] * 0.1f);
     const int clampedNote = v.note < 0 ? 0 : v.note > 127 ? 127 : v.note;
@@ -1226,7 +1329,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     float semis = v.pitch + 12.0f * (float)RANGE_OCTAVES[P[P_VCO_RANGE]] + transSemi +
                   ((float)P[P_TUNE] + microCents) * 0.01f + bendS * bendRange + mpeBendOffset +
                   lfoM * vcoMod * (0.97f + 19.24f * vcoMod * vcoMod) +
-                  modS * lfoT * 8.90f * modDepth + (det + (v.drift + v.own) * vintageDriftScale) * 0.01f;
+                  modS * lfoT * 8.90f * modDepth + (det + calibration) * 0.01f;
     const int os = effectiveOs();
     const float fos = sr * (float)os, iso = 1.0f / (float)os, wmax = 0.43f * fos, piOverFos = PI / fos;
     /* PULSE WIDTH: hardware-measured duty(x) = 0.4950 - 0.4645*x; LFO PWM taps triangle core bipolar (3%..97%) */
@@ -1237,7 +1340,11 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     else if (P[P_VCO_PWM_SRC] == PS_ENV)
         pwTgt = clampf(0.4950f - 0.4570f * pwAmt * (v.env + v.envOvs), 0.030f, 0.495f);
     /* the VCF: hardware-calibrated SH-01A curve (probes 02, 19: 4.084 Hz * 2^(11.641*x) with 96 kHz ACB warping, KYBD C2=36) */
-    const float oct0 = vcfBaseOct(v);
+    float oct0 = vcfBaseOct(v);
+    if (analog) {
+        oct0 += 0.022f * trim(2) - v.own * vintageDriftScale * 0.01f;
+        pwTgt = clampf(pwTgt + 0.005f * trim(3), 0.03f, 0.97f);
+    }
     const float ve = vcfEnvS;
     const float envOct = ve * (1.8024f + ve * (3.4965f + ve * (-1.1672f + ve * 3.5548f)));
     float tgt[NSM];
@@ -1251,11 +1358,32 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     tgt[SM_RES] = vcfResK(P[P_VCF_RES]);
     const float hpfAmt = unit(P[P_VCF_HPF]);
     tgt[SM_HPF] = hpfAmt;
-    const float uniPan = v.panPos * (float)P[P_UNISON_SPREAD] * 0.01f;
-    const float pan = clampf(uniPan + (v.panPos == 0.0f ? v.spreadPan * stereoVoiceSpread : 0.0f), -1.0f, 1.0f);
+    const float panPos = analog ? openam_unison::pan(v.slot, v.stack) : v.panPos;
+    const float uniPan = panPos * (float)P[P_UNISON_SPREAD] * 0.01f;
+    const float pan = analog ? uniPan + (panPos - uniPan) * stereoVoiceSpread
+                             : clampf(uniPan + (v.panPos == 0.0f ? v.spreadPan * stereoVoiceSpread : 0.0f), -1.0f, 1.0f);
+    const float slew = 1.0f - std::exp(-isr / 0.004f);
+    const bool filterBody = (analog && unison.body > 0.0f) || std::fabs(v.body.gain) > 1e-5f;
+    if (analog) {
+        tgt[SM_GN] /= std::sqrt(static_cast<float>(v.stack));
+        tgt[SM_RES] *= 1.0f + 0.015f * trim(4);
+    }
+    if (filterBody) {
+        const bool main = P[P_MIX_SAW] || P[P_MIX_PULSE];
+        const int div = P[P_MIX_SUB_TYPE] == ST_1OCT ? 2 : 4;
+        const bool sub = P[P_MIX_SUB] != 0;
+        const float root = hzOf(semis - (det + calibration) * 0.01f) * isr;
+        v.body.tune(main ? root : root / static_cast<float>(div), main && sub ? div : 0, v.slot, v.stack,
+                    analog && (main || sub) ? unison.body : 0.0f, v.smOk ? slew : 1.0f);
+    }
     const float panAng = (pan + 1.0f) * (PI * 0.25f);
     tgt[SM_PANL] = pan == 0.0f ? 1.0f : std::cos(panAng) * SQRT2;
     tgt[SM_PANR] = pan == 0.0f ? 1.0f : std::sin(panAng) * SQRT2;
+    const float ramp = v.transition.advance(analog ? v.stack : 0, dt, !v.smOk);
+    if (ramp < 1.0f) {
+        for (int i : {SM_PANL, SM_PANR, SM_GN})
+            tgt[i] = v.sm[i] + ramp * (tgt[i] - v.sm[i]);
+    }
     if (!v.smOk) {
         std::memcpy(v.sm, tgt, sizeof tgt);
         v.smOk = true;
@@ -1285,18 +1413,21 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     const float tauD = decayTau(P[P_ENV_D]) * (1.0f + 0.04f * (1.0f - aFast));
     const float tauR = releaseTau(P[P_ENV_R]);
     const float tauOvs = 1.0f / (1.0f / 0.0096f + 1.0f / maxf(0.0004f, 0.35f * (v.stage == ES_REL ? tauR : tauD)));
-    const float kA = coef(attackTau(aPrm), sr, 1.0f), kD = coef(tauD, sr, 1.0f),
-                kR = coef(tauR, sr, 1.0f), kG = coef(0.0024f, sr, 1.0f),
+    const float kA = coef(attackTau(aPrm) * (1.0f + 0.04f * trim(5)), sr, 1.0f);
+    const float kD = coef(tauD * (1.0f + 0.03f * trim(6)), sr, 1.0f);
+    const float kR = coef(tauR * (1.0f + 0.03f * trim(7)), sr, 1.0f);
+    const float kG = coef(0.0024f, sr, 1.0f),
                 kOvs = std::exp(-isr / tauOvs);
     const bool vcaEnv = P[P_VCA_MODE] == VM_ENV;
     const int subType = P[P_MIX_SUB_TYPE];
     const float steal = 1.0f / (0.0045f * sr);
-    static constexpr float SUB2P[4] = {0.71f, 0.36f, 0.36f, -1.43f};
     /* 4-pole ZDF (TPT trapezoidal) IR3109 OTA ladder + BA662 soft-knee resonance VCA + mixer input rail */
-    auto f4 = [&v](float x, float G, float G2, float G3, float G4, float inv1pg, float fourK, float invLin) {
+    const float rail = 0.74f * (1.0f + 0.03f * trim(8));
+    const float cardGain = 1.0f + 0.046f * trim(9);
+    auto f4 = [&v, rail](float x, float G, float G2, float G3, float G4, float inv1pg, float fourK, float invLin) {
         constexpr float FB_T = 0.113f, FB_W = 0.190f, INV_FBW = 1.0f / FB_W;
         constexpr float L_OTA = 2.27f, INV_LOTA = 1.0f / L_OTA;
-        x = softKnee(x, 0.74f, 0.19f);
+        x = softKnee(x, rail, 0.19f);
         float u = 0.0f;
         if (fourK < 1e-5f) {
             u = L_OTA * softT(x * INV_LOTA);
@@ -1534,7 +1665,12 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
             v.hp2 = 2.0f * v2 - v.hp2;
             y += (y - SQRT2 * v1 - v2 - y) * minf(1.0f, cur[SM_HPF] * 16.0f);
         }
-        float out = y * vca * VOICE_GAIN * v.gain;
+        if (filterBody)
+            y = v.body.process(y);
+        if (analog || filterBody)
+            v.stackGain += slew * (v.gain * cardGain - v.stackGain);
+        const float gain = analog || filterBody ? v.stackGain : v.gain;
+        float out = y * vca * VOICE_GAIN * gain;
         lvl = maxf(lvl, vca);
         Lo[s] += out * cur[SM_PANL];
         Ro[s] += out * cur[SM_PANR];
@@ -1612,18 +1748,25 @@ void Engine::chunk()
     nzPinkB = flushDn(nzPinkB);
     const bool lfoHigh = lfoPh < 0.5f;
     lfoPrevHigh = lfoHigh;
+    analogTime += dt;
+    if (unison.model)
+        thermal = 0.25f * openam_unison::wander(VOICE_POOL, 0.15 * analogTime);
     std::memset(outL, 0, sizeof outL);
     std::memset(outR, 0, sizeof outR);
+    bool analogBus = false;
     for (auto &v : V) {
         if (v.key < 0 && v.stage == ES_IDLE && v.pendNote < 0 && v.amp < 1e-4f) {
             v.level = 0.0f;
+            v.idleSamples += CH;
             continue;
         }
+        analogBus |= unison.model && v.stack >= 4;
         voiceChunk(v, outL, outR);
     }
     /* hardware-measured 10.6 Hz AC-coupling HPF and linear master bus up to 0 dBFS (probe_15 + probe_17) */
     for (int i = 0; i < CH; i++) {
         float xl = outL[i], xr = outR[i];
+        sumStage.process(xl, xr, analogBus, sr);
         dcL = xl - dcxL + dcK * dcL;
         dcR = xr - dcxR + dcK * dcR;
         dcxL = xl;

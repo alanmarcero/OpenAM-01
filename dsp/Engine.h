@@ -18,6 +18,7 @@
  * the audio thread. */
 #pragma once
 #include "Dsp.h"
+#include "AnalogUnison.h"
 #include "Params.h"
 
 namespace am
@@ -47,6 +48,7 @@ public:
     void setMasterTuneCents(float cents);
     void setTuningCents(const float *cents128);
     void setVintageDriftScale(float scale0To2);
+    void setAnalogUnison(int model, float vintage, float body);
     void setStereoVoiceSpread(float spread01);
     void setPolyphonyLimitOverride(int limit);
     void setVoiceStealMode(int mode);
@@ -99,6 +101,11 @@ private:
         float detPos = 0.0f;                         /* -1..1: UNISON's normalised spread (scaled by P_UNISON_DETUNE) */
         float panPos = 0.0f;                         /* -1..1: UNISON's stereo pan position (scaled by P_UNISON_SPREAD) */
         float gain = 1.0f;                           /* per-voice level scaling (unison stacks) */
+        int stack = 1, slot = 0;
+        uint64_t idleSamples = 0;
+        float stackGain = 1.0f;
+        openam_unison::Body body;
+        openam_unison::Transition transition;
         float ph = 0.0f, sub = 1.0f;                 /* the VCO's phase, the sub's level */
         int subN = 0;                                /* the sub's count of VCO cycles (the two-octave ones) */
         BlRing ring;
@@ -183,6 +190,10 @@ private:
     int curNoteCh = 1;
     float masterTuneCents = 0.0f;
     float tuningCents[128] = {};
+    openam_unison::Settings unison;
+    openam_unison::SumStage sumStage;
+    double analogTime = 0.0;
+    float thermal = 0.0f;
     float vintageDriftScale = 1.0f;
     float stereoVoiceSpread = 0.0f;
     int polyLimitOverride = 0;
@@ -203,6 +214,7 @@ private:
     void polyOn(int key, int note);
     void polyOff(int key);
     /* cont: the voice goes on legato (no new attack, unless GATE+TRIG); glide: portamento from where it was */
+    void assignStack(int note, int count, const int *indices, bool legato);
     void startVoice(Voice &v, int key, int note, float detPos, float panPos, float gain, bool cont, bool glide, bool allowRetrig = true);
     void retrigger(Voice &v);
     void release(Voice &v);

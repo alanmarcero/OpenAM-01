@@ -6,6 +6,7 @@
 #include "Engine.h"
 #include "Presets.h"
 #include "Prm.h"
+#include "UnisonAudio.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -231,6 +232,48 @@ int main(int argc, char **argv)
 
     /* variable unison (2-24 voices), unison detune, and poly unison */
     {
+        const auto analogNote = [](int count, int model, float vintage, float body, int block, bool sub) {
+            Engine instrument;
+            instrument.prepare(48000);
+            instrument.setAnalogUnison(model, vintage, body);
+            instrument.setParam(P_ASSIGN, AS_UNISON);
+            instrument.setParam(P_UNISON_VOICES, count);
+            instrument.setParam(P_MIX_SUB, sub ? 210 : 0);
+            instrument.noteOn(60);
+            std::vector<float> left(96000), right(96000);
+            for (int t = 0; t < 96000; t += block)
+                instrument.render(left.data() + t, right.data() + t, std::min(block, 96000 - t));
+            CHECK(left == right, "zero-spread unison should be mono");
+            return left;
+        };
+        const auto classic = analogNote(8, 0, 1, 1, 128, false);
+        const auto full = analogNote(8, 1, 1, 1, 128, false);
+        const auto mixed = analogNote(8, 1, 1, 1, 128, true);
+        CHECK(full == analogNote(8, 1, 1, 1, 73, false), "analog unison depends on host block size");
+        CHECK(full != analogNote(8, 1, 0, 1, 128, false), "Vintage should change the sound");
+        CHECK(full != analogNote(8, 2, 1, 1, 128, false), "full detune should differ from tight");
+        CHECK(analogNote(3, 1, 1, 1, 128, false) == analogNote(3, 0, 1, 1, 128, false), "three voices must stay classic");
+        const double dip = unison_test::dipDb(full);
+        CHECK(dip > -6.0 && dip > unison_test::dipDb(classic) + 3.0, "analog fundamental dip %.2f dB", dip);
+        CHECK(dip > unison_test::dipDb(analogNote(8, 1, 1, 0, 128, false)) + 2.0, "Body should reduce dropouts");
+        CHECK(unison_test::dipDb(mixed, 130.81278) > -7.0, "sub octave needs its own correction");
+
+        Engine held;
+        held.prepare(48000);
+        held.setAnalogUnison(1, 1, 1);
+        held.setParam(P_ASSIGN, AS_UNISON);
+        held.setParam(P_UNISON_VOICES, 4);
+        held.setParam(P_ENV_R, 255);
+        held.noteOn(60);
+        play(held, 48000, 0.1f);
+        held.setParam(P_UNISON_VOICES, 16);
+        CHECK(!play(held, 48000, 0.02f).nan && held.voicesSounding() == 16, "Analog expansion while held");
+        held.setParam(P_UNISON_VOICES, 4);
+        CHECK(!play(held, 48000, 0.02f).nan && held.voicesSounding() == 4, "Remove voices independently of release");
+        held.noteOff(60);
+        play(held, 48000, 0.05f);
+        CHECK(held.voicesSounding() == 4, "A real note-off still uses the patch release");
+
         auto renderSig = [](int voices, int detune) {
             Engine e;
             e.prepare(48000.0);
@@ -317,13 +360,15 @@ int main(int argc, char **argv)
         CHECK(e.voicesSounding() == 0, "POLY UNISON HOLD off: %d voices hang", e.voicesSounding());
 
         /* unison pan spread: mono at 0%, wide stereo at 100% */
-        auto stereoDiff = [](int spread) {
+        auto stereoDiff = [](int spread, int model = 0, float globalSpread = 0.0f) {
             Engine en;
             en.prepare(48000.0);
             en.setPatch(patchWith({{P_ASSIGN, AS_UNISON}}));
             en.setParam(P_UNISON_VOICES, 8);
             en.setParam(P_UNISON_DETUNE, 20);
             en.setParam(P_UNISON_SPREAD, spread);
+            en.setAnalogUnison(model, 1, 1);
+            en.setStereoVoiceSpread(globalSpread);
             en.noteOn(60);
             std::vector<float> L(4800), R(4800);
             en.render(L.data(), R.data(), (int)L.size());
@@ -334,6 +379,18 @@ int main(int argc, char **argv)
         };
         CHECK(stereoDiff(0) < 1e-6f, "UNISON spread 0%% is not mono");
         CHECK(stereoDiff(100) > 0.05f, "UNISON spread 100%% is not stereo");
+        CHECK(stereoDiff(0, 1, 1) > 0.05f, "Global spread should widen the Analog stack");
+        CHECK(std::fabs(stereoDiff(0, 1, 1) - stereoDiff(100, 1)) < 1e-6f, "Global and panel spread should place the same voices");
+
+        e.setAnalogUnison(1, 1.0f, 1.0f);
+        e.setParam(P_UNISON_VOICES, 8);
+        e.noteOn(48);
+        e.noteOn(60);
+        CHECK(!play(e, 48000.0f, 0.1f).nan && e.voicesSounding() == 16, "analog poly stack");
+        e.noteOff(48);
+        e.noteOff(60);
+        CHECK(!play(e, 48000.0f, 1.0f).nan && !e.voicesSounding(), "analog release");
+        e.setAnalogUnison(0, 1.0f, 1.0f);
 
         /* high-pass filter: cuts low end when raised, resets to 0 on preset load */
         auto lowRms = [](int hpf) {
