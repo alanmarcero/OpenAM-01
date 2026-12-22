@@ -783,7 +783,8 @@ juce::File Am01Processor::renderPreviewWav()
 {
     constexpr double sr = 44100.0;
     constexpr int totalSamples = 44100 * 2;
-    am::Engine offline;
+    auto offlinePtr = std::make_unique<am::Engine>();
+    auto &offline = *offlinePtr;
     offline.prepare(sr);
     const auto &rt = extendedSettings_.rt;
     if (rt.unisonModel) {
