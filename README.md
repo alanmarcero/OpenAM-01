@@ -12,7 +12,7 @@ All plugins in this collection are in beta. The Windows build is the main releas
 
 ## Features
 
-- SH-01A voice architecture per note: VCO (RANGE 64' to 2', LFO MOD, PULSE WIDTH manual or swept by LFO or envelope), Source Mixer (pulse, sawtooth, sub-oscillator 1 or 2 octaves down or narrow pulse 2 octaves down, noise), self-oscillating 4-pole VCF (FREQ, RES, ENV, MOD, KYBD), per-voice 12 dB/oct Butterworth high-pass filter (HPF slider in VCF, 20 Hz to 4 kHz), VCA on envelope or gate, and single ADSR triggered by GATE+TRIG, GATE (respecting legato), or LFO cycle.
+- SH-01A voice architecture per note: VCO (RANGE 64' to 2', LFO MOD, PULSE WIDTH manual or swept by LFO or envelope), Source Mixer (pulse, sawtooth, sub-oscillator 1 or 2 octaves down or narrow pulse 2 octaves down, noise), self-oscillating 4-pole VCF (FREQ, RES, ENV, MOD, KYBD), per-voice 12 dB/oct Butterworth high-pass filter (HPF slider in VCF, 20 Hz to 4 kHz), VCA on envelope or gate with smooth exponential release tapered continuously through the BA662 sub-threshold rail to silence, and single ADSR triggered by GATE+TRIG, GATE (respecting legato), or LFO cycle.
 - Six-waveform LFO (sawtooth, reverse sawtooth, triangle, square, random, noise) with live rate LED.
 - Optical bloom on the LEDs, the LCD, and the bank digits. The panel paint stays matte.
 - Assign modes: MONO, UNISON, POLY (4 to 24 voices in steps of 4 via MENU), and CHORD (up to 4 voice offsets).
