@@ -1515,16 +1515,20 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
                 v.env += (S - v.env) * kD;
             }
             break;
-        case ES_REL:
-            v.env += (-0.018f - v.env) * kR;
+        case ES_REL: {
+            const float rRail = -0.018f * minf(1.0f, v.env * (1.0f / 0.054f));
+            v.env += (rRail - v.env) * kR;
+            if (v.env < 1.5e-5f)
+                v.env = maxf(0.0f, v.env - 1.5e-5f * kR);
             if (v.env <= 0.0f) {
                 v.env = 0.0f;
-                if (v.envOvs <= 1e-5f && !(!vcaEnv && v.amp > 1e-4f)) {
+                if (v.envOvs <= 1e-5f && !(!vcaEnv && v.amp > 1e-5f)) {
                     v.envOvs = 0.0f;
                     v.stage = ES_IDLE;
                 }
             }
             break;
+        }
         default: break;
         }
         if (v.envOvs > 0.0f) {
@@ -1534,6 +1538,8 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         }
         const float envOut = v.env + v.envOvs;
         v.amp += ((v.gate ? 1.0f : 0.0f) - v.amp) * kG;
+        if (!v.gate && v.amp < 1.5e-5f)
+            v.amp = maxf(0.0f, v.amp - 1.5e-5f * kG);
         float vca = vcaEnv ? envOut : v.amp;
         if (v.fade < 1.0f) {                     /* taken: out on a smooth curve, then the note it was taken for */
             v.fade -= steal;
@@ -1678,9 +1684,9 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     v.level = lvl;
     /* finished: the VCA closed, its key let go */
     // The ENV keeps releasing after a GATE-mode VCA closes. A new note attacks from that level.
-    if (!v.gate && v.pendNote < 0 && v.stage == ES_IDLE && (vcaEnv || v.amp < 1e-4f)) {
+    if (!v.gate && v.pendNote < 0 && v.stage == ES_IDLE && (vcaEnv || v.amp < 1e-5f)) {
         v.stage = ES_IDLE;
-        v.env = v.envOvs = 0.0f;
+        v.env = v.envOvs = v.amp = 0.0f;
         v.key = -1;
     }
     for (float &f : v.f)
@@ -1755,7 +1761,7 @@ void Engine::chunk()
     std::memset(outR, 0, sizeof outR);
     bool analogBus = false;
     for (auto &v : V) {
-        if (v.key < 0 && v.stage == ES_IDLE && v.pendNote < 0 && v.amp < 1e-4f) {
+        if (v.key < 0 && v.stage == ES_IDLE && v.pendNote < 0 && v.amp < 1e-5f) {
             v.level = 0.0f;
             v.idleSamples += CH;
             continue;
@@ -1800,7 +1806,7 @@ int Engine::voicesSounding() const
 {
     int n = 0;
     for (const auto &v : V)
-        n += v.key >= 0 && (v.stage != ES_IDLE || v.amp > 1e-4f);
+        n += v.key >= 0 && (v.stage != ES_IDLE || v.amp > 1e-5f);
     return n;
 }
 } // namespace am

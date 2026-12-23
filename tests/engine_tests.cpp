@@ -195,7 +195,7 @@ int main(int argc, char **argv)
             Stats a = play(e, sr, 1.5f);
             for (int n : notes)
                 e.noteOff(n);
-            Stats b = play(e, sr, 12.0f);
+            Stats b = play(e, sr, 18.0f);
             CHECK(!a.nan && !b.nan, "%s @%g: NaN", FACTORY[i].name, sr);
             CHECK(a.peak < 1.6f, "%s @%g: peak %.2f", FACTORY[i].name, sr, a.peak);
             CHECK(a.rms > 0.004f, "%s @%g: too quiet (rms %.4f)", FACTORY[i].name, sr, a.rms);
@@ -1632,6 +1632,58 @@ int main(int argc, char **argv)
             CHECK(e.voicesSounding() == 0 && s.peak < 1e-4f,
                   "POLY, ARP, a key struck while the sequence plays, up after SEQ PLAY off: %d voices, peak %.3g",
                   e.voicesSounding(), s.peak);
+        }
+
+        // AM01-17: release tail decays smoothly across 10 ms windows without abrupt cutoff in ENV and GATE modes.
+        {
+            constexpr float kSr = 48000.0f;
+            constexpr int kWin = 480;
+            auto checkSmoothRelease = [&](int vcaMode, int envRel, int maxWins) {
+                Engine e;
+                e.prepare(kSr);
+                e.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_VCA_MODE, vcaMode}, {P_MIX_SAW, 255},
+                                      {P_VCF_FREQ, 255}, {P_VCF_RES, 0}, {P_ENV_A, 0}, {P_ENV_D, 0},
+                                      {P_ENV_S, 255}, {P_ENV_R, envRel}}));
+                e.noteOn(60);
+                play(e, kSr, 0.25f);
+                std::vector<float> wL(kWin), wR(kWin);
+                auto nextWinRms = [&]() {
+                    e.render(wL.data(), wR.data(), kWin);
+                    double acc = 0.0;
+                    int idx = 0;
+                    while (idx < kWin) {
+                        acc += (double)wL[(size_t)idx] * (double)wL[(size_t)idx];
+                        idx++;
+                    }
+                    return (float)std::sqrt(acc / (double)kWin);
+                };
+                float prevRms = nextWinRms();
+                CHECK(prevRms > 0.05f, "AM01-17 mode=%d sustained RMS too low: %.5f", vcaMode, prevRms);
+                e.noteOff(60);
+                bool cliff = false;
+                bool steepStep = false;
+                bool sawDeepTail = false;
+                int w = 0;
+                while (w < maxWins) {
+                    const float curRms = nextWinRms();
+                    if (prevRms > 0.012589f && curRms < 3.1623e-5f)
+                        cliff = true;
+                    if (vcaMode == VM_ENV && prevRms > 1e-3f && curRms < prevRms * 0.316f)
+                        steepStep = true;
+                    if (curRms > 0.0f && curRms < 5e-4f)
+                        sawDeepTail = true;
+                    prevRms = curRms;
+                    w++;
+                }
+                CHECK(!cliff && !steepStep, "AM01-17 mode=%d abrupt release cliff=%d steep=%d",
+                      vcaMode, (int)cliff, (int)steepStep);
+                CHECK(sawDeepTail, "AM01-17 mode=%d missed smooth deep tail (0 < rms < 5e-4)", vcaMode);
+                CHECK(e.voicesSounding() == 0 && prevRms < 1e-6f,
+                      "AM01-17 mode=%d did not reach idle silence (voices=%d endRms=%.3e)",
+                      vcaMode, e.voicesSounding(), prevRms);
+            };
+            checkSmoothRelease(VM_ENV, 52, 200);
+            checkSmoothRelease(VM_GATE, 0, 40);
         }
     }
 

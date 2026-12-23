@@ -82,6 +82,9 @@ int main(int argc, char **argv)
         /* a program change: the new patch plays at once (the notes in the same block), the host follows */
         proc.setCurrentProgram(0);               /* 1-1: MONO */
         block({});
+        int drain = 0;
+        while (drain++ < 31)
+            block({});
         juce::MidiBuffer m;
         m.addEvent(juce::MidiMessage::programChange(1, 40), 0);   /* 6-1: POLY */
         for (int n : {48, 52, 55, 59})
