@@ -9,7 +9,7 @@
 namespace amui
 {
 /* the fonts: plain pointers, made when first drawn and freed when the last editor closes. Never function
- * statics: those are freed while the host unloads the DLL, under Windows' loader lock (PROPHET 67's lesson) */
+ * statics: those are freed while the host unloads the DLL, under Windows' loader lock) */
 struct Store
 {
     juce::Typeface::Ptr t[2];

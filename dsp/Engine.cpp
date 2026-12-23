@@ -10,7 +10,7 @@ static constexpr float SUB2P[4] = {0.71f, 0.36f, 0.36f, -1.43f};
 /* ------------------------------------------------------------------ tables --- */
 const float *blepTables()
 {
-    /* PROPHET 67's: a Kaiser-windowed sinc (cutoff 0.9 of Nyquist, beta 8) over 16 samples, integrated once (the
+    /* A Kaiser-windowed sinc (cutoff 0.9 of Nyquist, beta 8) over 16 samples, integrated once (the
      * band-limited step) and its residual once more (the ramp's), 1024 points a sample. Made once, shared */
     static const std::vector<float> t = [] {
         const int H = BL_H, OS = BL_OS, N = BL_N;

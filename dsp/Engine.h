@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (FAKE5), AM-01 changes Alan Marcero */
-/* AM-01's engine: the Roland SH-01A (its SH-101 voice) on FAKE5's band-limited oscillator, OTA ladder and half-bands.
+/* AM-01's engine: the SH-01A (its SH-101 voice) on FAKE5's band-limited oscillator, OTA ladder and half-bands.
  *
  *   voice      one VCO (RANGE 64' to 2', MOD from the LFO, PULSE WIDTH by hand, LFO or ENV), the SOURCE MIXER (pulse,
  *              sawtooth, SUB OSC an octave or two down or the narrow pulse two down, noise), the VCF (the IR3109's

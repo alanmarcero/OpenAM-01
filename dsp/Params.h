@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (FAKE5), AM-01 changes Alan Marcero */
-/* AM-01's parameters. The patch is the Roland SH-01A's, in its backup file's order and units: every slider 0..255,
+/* AM-01's parameters. The patch is the SH-01A's, in its backup file's order and units: every slider 0..255,
  * every switch its stored position, so a .PRM file reads in and writes out unchanged. The performance controls
  * (arpeggio, sequencer, tempo, transpose, tune) come after the patch: the SH-01A keeps them outside a patch too. */
 #pragma once
