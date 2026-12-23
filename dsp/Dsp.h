@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (FAKE5), AM-01 changes Alan Marcero */
-/* AM-01's building blocks, FAKE5's (from PROPHET 67's and REEVES' engine): the band-limited step (a windowed sinc's
+/* AM-01's building blocks, from FAKE5: the band-limited step (a windowed sinc's
  * step over 16 samples, each corner placed to 1/1024 of a sample, -80 dB of aliasing), the OTA's saturating curve
  * for the filter's stages, a polyphase half-band for the 2x and 4x, and small helpers. */
 #pragma once

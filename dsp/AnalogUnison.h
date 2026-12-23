@@ -8,7 +8,7 @@
 namespace openam_unison
 {
 struct Settings {
-    int model = 0; // Classic, Analog tight, Analog full
+    int model = 1; // Classic, Analog tight, Analog full
     float vintage = 1.0f;
     float body = 1.0f;
 
@@ -42,10 +42,12 @@ struct Transition {
     }
 };
 
-// Keep the root in the middle. Reverse successive sharp/flat pairs and
-// leave the unmatched outer oscillator in the middle for even counts.
+// Keep the root in the middle for 3+ voices, and oppose L/R at equal 0.500 mean
+// pan^2 power for 2-voice stacks while Body keeps the fundamental centered.
 inline float pan(int slot, int count)
 {
+    if (count == 2)
+        return slot == 0 ? -0.70710678f : 0.70710678f;
     const int pairs = (count - 1) / 2;
     if (slot == 0 || slot > pairs * 2)
         return 0.0f;

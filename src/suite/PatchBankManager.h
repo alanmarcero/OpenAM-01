@@ -558,7 +558,7 @@ public:
         return {};
     }
 
-    // Virtual Cartridge Slots (JX8P M-16C, ProphetVS, TX802, NL1 PCMCIA, QS61 QCards)
+    // Virtual Cartridge Slots (JX-8P M-16C, VS, TX802, NL1 PCMCIA, QS61 QCards)
     void setCartridgeSlots(std::vector<CartridgeSlot> slots)
     {
         cartridges_ = std::move(slots);
@@ -933,7 +933,7 @@ public:
         return in.read(outChunk.getData(), static_cast<int>(chunkSize)) == static_cast<int>(chunkSize);
     }
 
-    // Legacy Yamaha An1xEdit (.an1) file parser: extracts embedded Yamaha 0xF0..0xF7 SysEx voice dumps.
+    // Legacy An1xEdit (.an1) file parser: extracts embedded AN1x 0xF0..0xF7 SysEx voice dumps.
     static bool extractAn1SysexMessages(const uint8_t *data, size_t len,
                                         std::vector<std::vector<uint8_t>> &outMessages)
     {
