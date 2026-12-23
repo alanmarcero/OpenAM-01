@@ -3,6 +3,10 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.7.2
+- Default Unison Model to `Analog (60% detune)` for new instances, add front-panel `ANALOG` button/LED and quick Unison Body / Vintage presets, and remove manufacturer brand names across UI and docs.
+- Taper BA662 VCA release rail smoothly through sub-threshold to silence without abrupt cutoff.
+
 ## 0.7.0
 - Commercial suite upgrade: lock-free RT queues, MIDI fixes, shared suite toolbar/browser/settings, and CLAP format.
 - Fix LastSessionState restore scope, preserve locked master section and locked params on state restore/paste, fix WAV overwrite and Linux standalone config path, use keyboardState.reset() on panic, and add CLAP to macOS .pkg.
