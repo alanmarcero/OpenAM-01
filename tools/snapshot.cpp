@@ -421,6 +421,18 @@ int main(int argc, char **argv)
         check(findButton(*ed, "Exp .PRM") != nullptr, "the patch browser export button reads Exp .PRM");
         amEd->toggleBrowser();
     }
+    {
+        auto *lim = findButton(*ed, "SOFT");
+        check(lim != nullptr, "the toolbar LIM button reads SOFT");
+        if (lim != nullptr) {
+            const auto litColour = lim->findColour(juce::TextButton::buttonColourId);
+            for (int i = 0; i < 3; i++)
+                lim->onClick(); // SOFT, BRKW, LOOK, LIM:-
+            check(lim->getButtonText() == "LIM:-" && lim->findColour(juce::TextButton::buttonColourId) != litColour,
+                  "the LIM button goes dark when the limiter is off");
+            lim->onClick();
+        }
+    }
     if (auto *panel = dynamic_cast<Am01Panel *>(ed->getChildComponent(0))) {
         panel->setPanelColour(juce::jmax(0, panelcolour::NAMES.indexOf(argc > 5 ? argv[5] : "GREY", true)));
         const int last = proc.programCount() - 1;
