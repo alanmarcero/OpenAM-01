@@ -546,6 +546,8 @@ bool Am01Processor::importPatchFile(const juce::File &file)
     const auto ext = file.getFileExtension().toLowerCase();
     if (ext == ".scl")
         return loadScalaFiles(file);
+    if (ext == ".kbm")
+        return loadScalaFiles(juce::File(extendedSettings_.sclFilePath), file);
     if (ext == ".tun")
         return loadTunFile(file);
     if (ext == ".zip") {

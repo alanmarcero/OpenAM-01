@@ -284,6 +284,22 @@ int main(int argc, char **argv)
         check(loaded && std::abs(tt.noteToHz(72) / tt.noteToHz(60) - 2.0) < 1e-9,
               "a .scl file with an empty description line loads 12-TET");
     }
+    {
+        // A dropped .kbm maps the loaded .scl. This map tunes C4 to 440 Hz.
+        Am01Processor kp;
+        const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory);
+        const auto scl = dir.getChildFile("openam-01-test.scl");
+        const auto kbm = dir.getChildFile("openam-01-test.kbm");
+        scl.replaceWithText("12-TET\n 12\n 100.0\n 200.0\n 300.0\n 400.0\n 500.0\n 600.0\n 700.0\n 800.0\n 900.0\n"
+                            " 1000.0\n 1100.0\n 2/1\n");
+        kbm.replaceWithText("0\n0\n127\n60\n60\n440.0\n12\n");
+        const bool loaded = kp.importPatchFile(scl) && kp.importPatchFile(kbm);
+        check(loaded && std::abs(kp.tuningTable().noteToHz(60) - 440.0) < 1e-6,
+              ("a dropped .kbm maps the loaded .scl (C4 = " + juce::String(kp.tuningTable().noteToHz(60), 2) + " Hz)")
+                  .toRawUTF8());
+        scl.deleteFile();
+        kbm.deleteFile();
+    }
     check(suite::LastSessionState::isPluginHelperProcessName("auvaltool")
               && suite::LastSessionState::isPluginHelperProcessName("pluginval")
               && suite::LastSessionState::isPluginHelperProcessName("vst3plugintesthost")
