@@ -284,6 +284,11 @@ int main(int argc, char **argv)
         check(loaded && std::abs(tt.noteToHz(72) / tt.noteToHz(60) - 2.0) < 1e-9,
               "a .scl file with an empty description line loads 12-TET");
     }
+    check(suite::LastSessionState::isPluginHelperProcessName("auvaltool")
+              && suite::LastSessionState::isPluginHelperProcessName("pluginval")
+              && suite::LastSessionState::isPluginHelperProcessName("vst3plugintesthost")
+              && !suite::LastSessionState::isPluginHelperProcessName("reaper"),
+          "auval, pluginval and the VST3 test host do not write the last session");
     {
         // Every note let go must end, at any host block size and event offset. Each event: its sample, the message.
         std::vector<std::pair<int, juce::MidiMessage>> ev = {
