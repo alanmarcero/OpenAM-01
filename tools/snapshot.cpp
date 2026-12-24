@@ -510,6 +510,38 @@ int main(int argc, char **argv)
         }
     }
     if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get())) {
+        juce::Component *bar = nullptr;
+        for (auto *c : ed->getChildren())
+            if (dynamic_cast<suite::SuiteToolbar *>(c) != nullptr)
+                bar = c;
+        juce::Component *abCopy = nullptr;
+        for (auto *c : bar->getChildren())
+            if (c->getTitle() == "Copy A/B")
+                abCopy = c;
+        // Same font, indents and 0.7 minimum squash as LookAndFeel_V2::drawButtonText; Verdana is the Windows default.
+        const float fontH = std::min(16.0f, (float)abCopy->getHeight() * 0.6f);
+        const int indent = std::min(juce::roundToInt(fontH * 0.6f), 2 + std::min(abCopy->getWidth(), abCopy->getHeight()) / 4);
+        const float need =
+            juce::GlyphArrangement::getStringWidth(juce::Font(juce::FontOptions("Verdana", fontH, juce::Font::plain)), "A>B") * 0.7f;
+        check(need <= (float)(abCopy->getWidth() - 2 * indent),
+              ("the A>B label fits its button in Verdana, the Windows default font (needs " + juce::String(need, 1) + " of "
+               + juce::String(abCopy->getWidth() - 2 * indent) + " px)").toRawUTF8());
+        // At the smallest editor only the patch box and the volume slider give up width.
+        std::vector<int> widths;
+        for (auto *c : bar->getChildren())
+            widths.push_back(c->getWidth());
+        const auto shotBounds = ed->getBounds();
+        ed->setSize((int)(Am01Panel::W * 0.4f), amEd->totalHeightForScale(0.4f));
+        bool kept = true;
+        for (int i = 0; i < bar->getNumChildComponents(); i++) {
+            auto *c = bar->getChildComponent(i);
+            if (c->isVisible() && c->getTitle() != "Patch Browser" && c->getTitle() != "Master Volume")
+                kept = kept && c->getWidth() == widths[(size_t)i];
+        }
+        check(kept, "every toolbar button keeps its width in the smallest editor");
+        ed->setBounds(shotBounds);
+    }
+    if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get())) {
         amEd->toggleSettings();
         juce::StringArray shown;
         std::function<void(juce::Component *)> collect = [&](juce::Component *c) {
