@@ -303,7 +303,8 @@ void Am01Processor::publishTuningTable()
     pod.masterCents = static_cast<float>(a4Cents + extendedSettings_.rt.masterTuneCents);
     for (int n = 0; n < 128; ++n) {
         const double hz = tuningTable_.noteToHz(n, &mtsClient_);
-        const double eqHz = 440.0 * std::pow(2.0, (static_cast<double>(n) - 69.0) / 12.0);
+        // The engine adds masterCents, so the offsets start from the master-tuned A4.
+        const double eqHz = 440.0 * std::pow(2.0, ((static_cast<double>(n) - 69.0) * 100.0 + pod.masterCents) / 1200.0);
         pod.cents[(size_t)n] = static_cast<float>(1200.0 * std::log2(std::max(1e-6, hz / eqHz)));
     }
     tuningBuf_.publish(pod);
