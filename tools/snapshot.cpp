@@ -681,6 +681,12 @@ int main(int argc, char **argv)
     for (auto *k : parts())
         if (auto *lv = dynamic_cast<Am01Panel::Live *>(k))
             lv->poll();
+    // In a session the editor's timer keeps the toolbar on the current patch. This tool has no message loop, so it
+    // calls that timer once, through a C-style cast because the Timer base is private. The CPU readout starts at 0 %:
+    // the tests above leave a load that changes from run to run.
+    proc.cpuPercent.store(0.0f);
+    if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get()))
+        ((juce::Timer *)amEd)->timerCallback();
     auto img = ed->createComponentSnapshot(ed->getLocalBounds());
     juce::File f = juce::File::getCurrentWorkingDirectory().getChildFile(out);
     f.deleteFile();
@@ -689,6 +695,17 @@ int main(int argc, char **argv)
         juce::PNGImageFormat().writeImageToStream(img, os);
     }
     std::printf("wrote %s (%d x %d)\n", f.getFullPathName().toRawUTF8(), img.getWidth(), img.getHeight());
+    if (auto *panel = dynamic_cast<Am01Panel *>(ed->getChildComponent(0)))
+        for (auto *c : ed->getChildren())
+            if (dynamic_cast<suite::SuiteToolbar *>(c) != nullptr)
+                for (auto *k : c->getChildren())
+                    if (auto *b = dynamic_cast<juce::Button *>(k); b != nullptr && b->getTitle() == "Patch Browser") {
+                        const auto name =
+                            b->getButtonText().fromLastOccurrenceOf("* ", false, false).upToLastOccurrenceOf("  v", false, false);
+                        check(panel->lcdLine(0).startsWith(name),
+                              ("the toolbar names the patch that the LCD names (toolbar " + name + ", LCD "
+                               + panel->lcdLine(0).upToFirstOccurrenceOf(" ", false, false) + ")").toRawUTF8());
+                    }
     if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get())) {
         // At 100% and 125% the LCD glow must land on its dots: line 1's blank cells (columns 5 to 14) stay dark.
         juce::Component *lcd = nullptr;
