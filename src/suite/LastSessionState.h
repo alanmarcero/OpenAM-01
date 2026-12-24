@@ -259,9 +259,13 @@ private:
 
     juce::File standaloneSettingsFile() const
     {
-        return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-            .getChildFile(pluginFolderName_)
-            .getChildFile(pluginFolderName_ + ".settings");
+        // The Standalone app writes its settings with the same options (LowLatencyStandaloneApp.cpp).
+        juce::PropertiesFile::Options options;
+        options.applicationName = pluginFolderName_;
+        options.filenameSuffix = ".settings";
+        options.osxLibrarySubFolder = "Application Support";
+        options.folderName = "";
+        return options.getDefaultFile();
     }
 
     void attachListeners()
