@@ -1081,13 +1081,15 @@ void Am01Processor::sendParams()
 }
 
 // JUCE's default ignores MIDI while bypassed, so a note-off or pedal up sent then is lost.
-void Am01Processor::processBlockBypassed(juce::AudioBuffer<float> &buffer, juce::MidiBuffer &)
+void Am01Processor::processBlockBypassed(juce::AudioBuffer<float> &buffer, juce::MidiBuffer &midi)
 {
     if (!bypassed_) {
         engine.resetControllers();
         engine.allOff();
         bypassed_ = true;
     }
+    // The on-screen keys follow the host's notes during a bypass too.
+    keyboardState.processNextMidiBuffer(midi, 0, buffer.getNumSamples(), false);
     buffer.clear();
 }
 
