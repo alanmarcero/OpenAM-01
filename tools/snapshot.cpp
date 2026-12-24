@@ -277,6 +277,14 @@ int main(int argc, char **argv)
                + juce::String(loudPeak, 4) + ")").toRawUTF8());
     }
     {
+        // Scala: an empty line is the description of a scale that has none.
+        suite::TuningTable tt;
+        const bool loaded = tt.loadSclText("! t.scl\n!\n\n 12\n!\n 100.0\n 200.0\n 300.0\n 400.0\n 500.0\n 600.0\n"
+                                           " 700.0\n 800.0\n 900.0\n 1000.0\n 1100.0\n 2/1\n");
+        check(loaded && std::abs(tt.noteToHz(72) / tt.noteToHz(60) - 2.0) < 1e-9,
+              "a .scl file with an empty description line loads 12-TET");
+    }
+    {
         // Every note let go must end, at any host block size and event offset. Each event: its sample, the message.
         std::vector<std::pair<int, juce::MidiMessage>> ev = {
             {0, juce::MidiMessage::noteOn(1, 60, (juce::uint8)100)},
