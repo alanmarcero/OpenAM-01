@@ -204,7 +204,7 @@ inline void stepCvLpfLinear(double &y, double x0, double x1, double h, double wc
     areaAcc += (0.5 * (x0 + x1) - (y1 - y) / a) * h;
     y = y1;
 }
-inline float coef(float sec, float sr, float k) { return 1.0f - std::exp(-k / (maxf(sec, 1e-5f) * sr)); }
+inline double coef(double sec, double sr, double k) { return 1.0 - std::exp(-k / (std::max(sec, 1e-5) * sr)); }
 } // namespace
 
 // ES_REL falls 60 dB in 5.64 time constants, and a voice trim adds up to 3%.
@@ -864,7 +864,7 @@ int Engine::pickPolyVoices(int key, int note, int count, int limit, int *out)
 void Engine::startVoice(Voice &v, int key, int note, float detPos, float panPos, float gain, bool cont, bool glide, bool allowRetrig)
 {
     /* probe_21 verified: POLY portamento always starts from lastPitch (even reusing same key); MONO/UNISON/CHORD use v.pitch */
-    const float from = (cont || (v.used && !isPoly())) ? v.pitch : lastPitch;
+    const double from = (cont || (v.used && !isPoly())) ? v.pitch : lastPitch;
     v.key = key;
     v.note = note;
     v.detPos = detPos;
@@ -934,7 +934,7 @@ void Engine::startVoice(Voice &v, int key, int note, float detPos, float panPos,
 
 void Engine::retrigger(Voice &v)
 {
-    v.env = minf(v.env + v.envOvs, 1.0f);        /* (from where it is: an analogue envelope's attack) */
+    v.env = std::min(v.env + v.envOvs, 1.0);     /* (from where it is: an analogue envelope's attack) */
     v.envOvs = 0.0f;
     v.stage = ES_ATT;
 }
@@ -1194,7 +1194,7 @@ float Engine::vcfBaseOct(const Voice &v) const
     const float atExpr = maxf(chPressureV, maxf(v.polyAt, mpeOn ? v.mpePress : 0.0f));
     const float slideExpr = mpeOn ? v.mpeSlide : 0.0f;
     return vcfCutS * 11.641f +
-           vcfKybdS * (v.pitch + transSemi - 36.0f) * (0.9985f / 12.0f) +
+           vcfKybdS * ((float)v.pitch + transSemi - 36.0f) * (0.9985f / 12.0f) +
            lfoMod * 3.875f * vcfModS + bendS * unit(P[P_BEND_VCF]) * 1.955f +
            atExpr * 1.6f + slideExpr * 2.2f + (v.own * vintageDriftScale) * 0.01f;
 }
@@ -1322,7 +1322,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     const float det = detPos * (float)P[P_UNISON_DETUNE];
     float calibration = (v.drift + v.own) * vintageDriftScale;
     if (analog) {
-        calibration = 1.2f * trim(0) + 0.24f * trim(1) * (v.pitch - 60.0f) / 12.0f;
+        calibration = 1.2f * trim(0) + 0.24f * trim(1) * ((float)v.pitch - 60.0f) / 12.0f;
         const float drift = 0.7f * openam_unison::wander(card, analogTime);
         calibration += vintage * (drift + thermal) * vintageDriftScale;
     }
@@ -1332,7 +1332,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     const int clampedNote = v.note < 0 ? 0 : v.note > 127 ? 127 : v.note;
     const float microCents = masterTuneCents + tuningCents[clampedNote];
     const float mpeBendOffset = mpeOn ? (v.mpeBend * mpeBendSemi) : 0.0f;
-    float semis = v.pitch + 12.0f * (float)RANGE_OCTAVES[P[P_VCO_RANGE]] + transSemi +
+    float semis = (float)v.pitch + 12.0f * (float)RANGE_OCTAVES[P[P_VCO_RANGE]] + transSemi +
                   ((float)P[P_TUNE] + microCents) * 0.01f + bendS * bendRange + mpeBendOffset +
                   lfoM * vcoMod * (0.97f + 19.24f * vcoMod * vcoMod) +
                   modS * lfoT * 8.90f * modDepth + (det + calibration) * 0.01f;
@@ -1344,7 +1344,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     if (P[P_VCO_PWM_SRC] == PS_LFO)
         pwTgt = clampf(0.4950f - 0.4645f * pwAmt * lfoT, 0.03f, 0.97f);
     else if (P[P_VCO_PWM_SRC] == PS_ENV)
-        pwTgt = clampf(0.4950f - 0.4570f * pwAmt * (v.env + v.envOvs), 0.030f, 0.495f);
+        pwTgt = clampf(0.4950f - 0.4570f * pwAmt * ((float)v.env + v.envOvs), 0.030f, 0.495f);
     /* the VCF: hardware-calibrated SH-01A curve (probes 02, 19: 4.084 Hz * 2^(11.641*x) with 96 kHz ACB warping, KYBD C2=36) */
     float oct0 = vcfBaseOct(v);
     if (analog) {
@@ -1419,10 +1419,10 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     const float tauD = decayTau(P[P_ENV_D]) * (1.0f + 0.04f * (1.0f - aFast));
     const float tauR = releaseTau(P[P_ENV_R]);
     const float tauOvs = 1.0f / (1.0f / 0.0096f + 1.0f / maxf(0.0004f, 0.35f * (v.stage == ES_REL ? tauR : tauD)));
-    const float kA = coef(attackTau(aPrm) * (1.0f + 0.04f * trim(5)), sr, 1.0f);
-    const float kD = coef(tauD * (1.0f + 0.03f * trim(6)), sr, 1.0f);
-    const float kR = coef(tauR * (1.0f + 0.03f * trim(7)), sr, 1.0f);
-    const float kG = coef(0.0024f, sr, 1.0f),
+    const double kA = coef(attackTau(aPrm) * (1.0f + 0.04f * trim(5)), sr, 1.0f);
+    const double kD = coef(tauD * (1.0f + 0.03f * trim(6)), sr, 1.0f);
+    const double kR = coef(tauR * (1.0f + 0.03f * trim(7)), sr, 1.0f);
+    const float kG = (float)coef(0.0024f, sr, 1.0f),
                 kOvs = std::exp(-isr / tauOvs);
     const bool vcaEnv = P[P_VCA_MODE] == VM_ENV;
     const int subType = P[P_MIX_SUB_TYPE];
@@ -1522,10 +1522,10 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
             }
             break;
         case ES_REL: {
-            const float rRail = -0.018f * minf(1.0f, v.env * (1.0f / 0.054f));
+            const float rRail = -0.018f * minf(1.0f, (float)v.env * (1.0f / 0.054f));
             v.env += (rRail - v.env) * kR;
             if (v.env < 1.5e-5f)
-                v.env = maxf(0.0f, v.env - 1.5e-5f * kR);
+                v.env = std::max(0.0, v.env - 1.5e-5f * kR);
             if (v.env <= 0.0f) {
                 v.env = 0.0f;
                 if (v.envOvs <= 1e-5f && !(!vcaEnv && v.amp > 1e-5f)) {
@@ -1542,7 +1542,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
             if (v.envOvs < 1e-6f)
                 v.envOvs = 0.0f;
         }
-        const float envOut = v.env + v.envOvs;
+        const float envOut = (float)v.env + v.envOvs;
         v.amp += ((v.gate ? 1.0f : 0.0f) - v.amp) * kG;
         if (!v.gate && v.amp < 1.5e-5f)
             v.amp = maxf(0.0f, v.amp - 1.5e-5f * kG);

@@ -1728,6 +1728,43 @@ int main(int argc, char **argv)
             checkSmoothRelease(VM_ENV, 52, 200);
             checkSmoothRelease(VM_GATE, 0, 40);
         }
+
+        // AM01-c3: DECAY 255 and PORTA TIME 255 reach their targets. In float, a step under half a float step rounds to
+        // zero, so both stopped short. The two renders of each pair differ in one time only, so drift and noise match.
+        for (const float sr : {48000.0f, 192000.0f}) {
+            // VCF FREQ 255 holds the cutoff at its ceiling, so the level shows only the VCA. At VCF FREQ 128 and RES 255
+            // through a GATE VCA, the VCF self-oscillates at a pitch that the cutoff sets.
+            const auto sustained = [sr](int decay, bool selfOsc) {
+                Engine e;
+                e.prepare(sr);
+                e.setPatch(patchWith({{P_ENV_A, 8}, {P_ENV_D, decay}, {P_ENV_S, 128}, {P_VCF_ENV, 255},
+                                      {P_VCF_FREQ, selfOsc ? 128 : 255}, {P_VCF_RES, selfOsc ? 255 : 0},
+                                      {P_MIX_SAW, selfOsc ? 0 : 255}, {P_VCA_MODE, selfOsc ? VM_GATE : VM_ENV}}));
+                e.noteOn(60);
+                play(e, sr, 30.0f);
+                const auto b = renderBuf(e, sr, 0.3f);
+                if (selfOsc)
+                    return peakHzOf(b, 0, (int)b.size(), sr, 1000.0f, 12000.0f);
+                return rmsSlice(b, 0, (int)b.size());
+            };
+            const float db = 20.0f * std::log10(sustained(255, false) / sustained(0, false));
+            const float semi = 12.0f * std::log2(sustained(255, true) / sustained(0, true));
+            CHECK(std::fabs(db) < 0.01f && std::fabs(semi) < 0.05f,
+                  "AM01-c3 @%g: DECAY 255 settles %+.3f dB and %+.3f semitone off SUSTAIN 128 at VCF ENV max", sr, db, semi);
+            const auto glided = [sr](int time) {
+                Engine e;
+                e.prepare(sr);
+                e.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_PORTA_MODE, PM_ON}, {P_PORTA_TIME, time}, {P_VCA_MODE, VM_GATE}}));
+                e.noteOn(60);
+                play(e, sr, 0.1f);
+                e.noteOn(96);
+                play(e, sr, 16.0f);
+                const auto b = renderBuf(e, sr, 0.3f);
+                return peakHzOf(b, 0, (int)b.size(), sr, 1500.0f, 3000.0f);
+            };
+            const float cents = 1200.0f * std::log2(glided(255) / glided(0));
+            CHECK(std::fabs(cents) < 0.5f, "AM01-c3 @%g: PORTA TIME 255 from key 60 to 96 stops %+.2f cent off", sr, cents);
+        }
     }
 
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
