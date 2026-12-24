@@ -313,6 +313,68 @@ int main(int argc, char **argv)
                + " s) also lasts until the echoes fall 60 dB (" + juce::String(delayT60, 1) + " s more)").toRawUTF8());
     }
     {
+        // At the longest release, delay and reverb, the note falls below -60 dBFS by the reported tail, or to within
+        // 1 dB of the same render with no note: a floor that is there without a note is a drone, not a tail.
+        struct SlowTempo : juce::AudioPlayHead
+        {
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo info;
+                info.setBpm(30.0);
+                return info;
+            }
+        } slowTempo;
+        constexpr int bs = 512, offBlock = 48000 / bs;
+        double tail = 0.0;
+        const auto render = [&](bool withNote) {
+            Am01Processor p;
+            p.setPlayConfigDetails(0, 2, 48000.0, bs);
+            p.setPlayHead(&slowTempo);
+            p.prepareToPlay(48000.0, bs);
+            p.initPatch();
+            p.setValue(am::P_ENV_S, 255);
+            p.setValue(am::P_ENV_R, 255);
+            auto ext = p.extendedSettings();
+            auto &fx = ext.rt.postFx;
+            // Two beats at 30 BPM clamp to the 1.9 s maximum delay.
+            fx.enabled = fx.delayOn = fx.delaySync = fx.reverbOn = true;
+            fx.delayDiv = 5;
+            fx.delayFeedback = 0.88f;
+            fx.delayDamp = fx.reverbDamp = 0.0f;
+            fx.delayMix = fx.reverbMix = 1.0f;
+            fx.reverbSize = 0.95f;
+            p.applyExtendedSettings(ext);
+            juce::AudioBuffer<float> b(2, bs);
+            std::vector<float> peaks;
+            // Render a quarter past the reported tail, which the first block sets.
+            for (int k = 0; k < offBlock + (int)(tail * 1.25 * 48000.0 / bs); k++) {
+                juce::MidiBuffer m;
+                if (withNote && k == 0)
+                    m.addEvent(juce::MidiMessage::noteOn(1, 60, (juce::uint8)127), 0);
+                if (withNote && k == offBlock)
+                    m.addEvent(juce::MidiMessage::noteOff(1, 60), 0);
+                b.clear();
+                p.processBlock(b, m);
+                tail = p.getTailLengthSeconds();
+                peaks.push_back(b.getMagnitude(0, bs));
+            }
+            return peaks;
+        };
+        const auto note = render(true), quiet = render(false);
+        const int endBlock = offBlock + (int)(tail * 48000.0 / bs);
+        const float floorPeak = *std::max_element(quiet.begin() + endBlock, quiet.end());
+        const float loud = std::max(0.001f, floorPeak * juce::Decibels::decibelsToGain(1.0f));
+        int lastLoud = 0;
+        for (int k = 0; k < (int)note.size(); k++)
+            if (note[(size_t)k] > loud)
+                lastLoud = k + 1;
+        std::printf("    max release and Post-FX: the note stays over %.1f dBFS for %.1f s after note-off; no-note floor %.1f dBFS\n",
+                    juce::Decibels::gainToDecibels(loud), (lastLoud - offBlock) * bs / 48000.0,
+                    juce::Decibels::gainToDecibels(floorPeak, -200.0f));
+        check(lastLoud <= endBlock, ("at the longest release, delay and reverb, the tail (" + juce::String(tail, 1)
+                                     + " s) lasts until the note falls below -60 dBFS or to the no-note floor").toRawUTF8());
+    }
+    {
         // SoftClip: a -6 dBFS sine passes unchanged, a +6 dBFS sine stays at or under the ceiling.
         suite::SafetyLimiter lim;
         lim.prepare(48000.0);
