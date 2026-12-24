@@ -39,6 +39,17 @@ struct HardwareRomInfo
 //        User Library, Save Defaults, HW ROM SHA-256/CRC32 & NVRAM Manager)
 // Tab 4: Post-FX Rack (Enable, Drive, 3-Band EQ, Chorus, Tempo Delay, Reverb, Stereo Width)
 // Tab 5: Quick-Start & Shortcuts Guide
+struct ExtendedSettingsCapabilities
+{
+    bool showSafetyBuffer = true;
+    bool showTurboMidi = true;
+    bool showMulticore = true;
+    bool showOpenGl = true;
+    bool showMacros = true;
+    bool showNotePriority = true;
+    bool showAuthenticDac = true;
+};
+
 class ExtendedSettingsDialog final : public juce::Component
 {
 public:
@@ -60,13 +71,15 @@ public:
                            const MtsEspClient *mts,
                            const HardwareRomInfo &hwInfo,
                            Callbacks cb,
-                           const juce::String &pluginName = "OpenAM")
+                           const juce::String &pluginName = "OpenAM",
+                           ExtendedSettingsCapabilities caps = {})
         : settings_(std::move(initial)),
           midiCc_(midiCc),
           mts_(mts),
           hwInfo_(hwInfo),
           cb_(std::move(cb)),
-          pluginName_(pluginName)
+          pluginName_(pluginName),
+          caps_(std::move(caps))
     {
         setTitle("Extended Settings");
         setDescription("Audio, Low-Latency, MIDI, MPE, Macros, Microtuning, Voice, Interface, Post-FX, and ROM Settings");
@@ -161,17 +174,25 @@ private:
                  [this](int idx) { settings_.rt.offlineQuality = idx; emitChange(); });
         addCombo("Safety Limiter:", {"Off", "Soft Clip (0 smp)", "Brickwall (0 smp)", "Lookahead (64 smp)"},
                  settings_.rt.limiterMode, [this](int idx) { settings_.rt.limiterMode = idx; emitChange(); });
-        addCombo("HW Safety Buffer:", {"0 Blocks (Min Latency)", "1 Block", "2 Blocks"},
-                 settings_.rt.safetyBufferBlocks, [this](int idx) { settings_.rt.safetyBufferBlocks = idx; emitChange(); });
-        addToggle("Turbo MIDI (vs Authentic 31.25 kbps UART)", settings_.rt.turboMidi, [this](bool v) {
-            settings_.rt.turboMidi = v; emitChange();
-        });
-        addToggle("CPU Multicore Processing", settings_.rt.multicoreEnabled, [this](bool v) {
-            settings_.rt.multicoreEnabled = v; emitChange();
-        });
-        addToggle("OpenGL UI Acceleration (restart editor)", settings_.useOpenGl, [this](bool v) {
-            settings_.useOpenGl = v; emitChange();
-        });
+        if (caps_.showSafetyBuffer) {
+            addCombo("HW Safety Buffer:", {"0 Blocks (Min Latency)", "1 Block", "2 Blocks"},
+                     settings_.rt.safetyBufferBlocks, [this](int idx) { settings_.rt.safetyBufferBlocks = idx; emitChange(); });
+        }
+        if (caps_.showTurboMidi) {
+            addToggle("Turbo MIDI (vs Authentic 31.25 kbps UART)", settings_.rt.turboMidi, [this](bool v) {
+                settings_.rt.turboMidi = v; emitChange();
+            });
+        }
+        if (caps_.showMulticore) {
+            addToggle("CPU Multicore Processing", settings_.rt.multicoreEnabled, [this](bool v) {
+                settings_.rt.multicoreEnabled = v; emitChange();
+            });
+        }
+        if (caps_.showOpenGl) {
+            addToggle("OpenGL UI Acceleration (restart editor)", settings_.useOpenGl, [this](bool v) {
+                settings_.useOpenGl = v; emitChange();
+            });
+        }
 
         // Standalone embedded Audio/MIDI setup & quick buffer presets
         auto &bridge = StandaloneAudioBridge::instance();
@@ -343,22 +364,24 @@ private:
 
         // Right column: 8 Macro Knobs + Active CC summary
         const int rx = 360;
-        auto *mHdr = new juce::Label({}, "Assignable Macros (1-8):");
-        mHdr->setBounds(rx, 8, 220, 22);
-        page->addAndMakeVisible(mHdr);
-        for (int i = 0; i < ExtendedSettings::kNumMacros; ++i) {
-            auto *ml = new juce::Label({}, settings_.macros[static_cast<size_t>(i)].name);
-            ml->setBounds(rx, 34 + i * 26, 86, 22);
-            page->addAndMakeVisible(ml);
-            auto *ms = new juce::Slider(juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight);
-            ms->setRange(0.0, 1.0, 0.01);
-            ms->setValue(settings_.macros[static_cast<size_t>(i)].value, juce::dontSendNotification);
-            ms->setBounds(rx + 90, 34 + i * 26, 200, 22);
-            ms->onValueChange = [this, i, ms]() {
-                settings_.macros[static_cast<size_t>(i)].value = static_cast<float>(ms->getValue());
-                emitChange();
-            };
-            page->addAndMakeVisible(ms);
+        if (caps_.showMacros) {
+            auto *mHdr = new juce::Label({}, "Assignable Macros (1-8):");
+            mHdr->setBounds(rx, 8, 220, 22);
+            page->addAndMakeVisible(mHdr);
+            for (int i = 0; i < ExtendedSettings::kNumMacros; ++i) {
+                auto *ml = new juce::Label({}, settings_.macros[static_cast<size_t>(i)].name);
+                ml->setBounds(rx, 34 + i * 26, 86, 22);
+                page->addAndMakeVisible(ml);
+                auto *ms = new juce::Slider(juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight);
+                ms->setRange(0.0, 1.0, 0.01);
+                ms->setValue(settings_.macros[static_cast<size_t>(i)].value, juce::dontSendNotification);
+                ms->setBounds(rx + 90, 34 + i * 26, 200, 22);
+                ms->onValueChange = [this, i, ms]() {
+                    settings_.macros[static_cast<size_t>(i)].value = static_cast<float>(ms->getValue());
+                    emitChange();
+                };
+                page->addAndMakeVisible(ms);
+            }
         }
 
         if (midiCc_ != nullptr) {
@@ -367,7 +390,7 @@ private:
             for (size_t i = 0; i < std::min<size_t>(maps.size(), 6); ++i)
                 summary += maps[i].paramName + "=CC" + juce::String(maps[i].cc) + "  ";
             auto *ccLbl = new juce::Label({}, summary);
-            ccLbl->setBounds(rx, 250, 340, 40);
+            ccLbl->setBounds(rx, caps_.showMacros ? 250 : 12, 340, 40);
             page->addAndMakeVisible(ccLbl);
         }
         return page;
@@ -418,17 +441,21 @@ private:
 
         addCombo("Voice Steal Priority:", {"Oldest", "Quietest", "Lowest", "Highest"}, settings_.rt.voiceStealPriority,
                  [this](int idx) { settings_.rt.voiceStealPriority = idx; emitChange(); });
-        addCombo("Mono Note Priority:", {"Last", "Low", "High"}, settings_.rt.notePriority,
-                 [this](int idx) { settings_.rt.notePriority = idx; emitChange(); });
+        if (caps_.showNotePriority) {
+            addCombo("Mono Note Priority:", {"Last", "Low", "High"}, settings_.rt.notePriority,
+                     [this](int idx) { settings_.rt.notePriority = idx; emitChange(); });
+        }
         addCombo("Scale Lock:", {"Off", "Major", "Minor", "Dorian", "Phrygian", "Lydian", "Mixolydian",
                                  "Pentatonic", "Minor Pent", "Harmonic Min", "Whole Tone", "Blues"},
                  settings_.rt.scaleLockType, [this](int idx) { settings_.rt.scaleLockType = idx; emitChange(); });
 
-        auto *dacBtn = new juce::ToggleButton("Authentic Hardware DAC Character");
-        dacBtn->setToggleState(settings_.rt.authenticDac, juce::dontSendNotification);
-        dacBtn->setBounds(12, y, 260, 22);
-        dacBtn->onClick = [this, dacBtn]() { settings_.rt.authenticDac = dacBtn->getToggleState(); emitChange(); };
-        page->addAndMakeVisible(dacBtn);
+        if (caps_.showAuthenticDac) {
+            auto *dacBtn = new juce::ToggleButton("Authentic Hardware DAC Character");
+            dacBtn->setToggleState(settings_.rt.authenticDac, juce::dontSendNotification);
+            dacBtn->setBounds(12, y, 260, 22);
+            dacBtn->onClick = [this, dacBtn]() { settings_.rt.authenticDac = dacBtn->getToggleState(); emitChange(); };
+            page->addAndMakeVisible(dacBtn);
+        }
 
         // Right column: Scala / TUN / MTS-ESP
         const int rx = 400;
@@ -650,6 +677,7 @@ private:
     HardwareRomInfo hwInfo_;
     Callbacks cb_;
     juce::String pluginName_;
+    ExtendedSettingsCapabilities caps_;
     ToolbarTheme theme_;
 
     juce::TextButton closeBtn_;
