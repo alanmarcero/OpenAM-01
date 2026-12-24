@@ -81,14 +81,15 @@ void drawSliderCap(juce::Graphics &, juce::Rectangle<float> travel, float pos, j
 void drawSwitch(juce::Graphics &, juce::Rectangle<float> r, int n, int pos);
 void drawMetalSwitch(juce::Graphics &, juce::Rectangle<float> r, int n, int pos);
 /* lines of cols characters in LcdFont.h's dots, as large as fits r in whole pixels and centred: the lit dots with their
- * soft glow, the unlit ones in their own colour (an LCD's ghost grid) */
+ * soft glow, the unlit ones in their own colour (an LCD's ghost grid). snapScale: the pixels per unit to snap to (0:
+ * g's own) */
 void drawDotMatrix(juce::Graphics &, juce::Rectangle<float> r, const juce::StringArray &lines, int cols, juce::Colour lit,
-                   juce::Colour unlit, bool emissiveOnly = false);
+                   juce::Colour unlit, bool emissiveOnly = false, float snapScale = 0.0f);
 /* the backlit LCD in r: its bezel and glass (drawn with the panel), and two lines of twenty characters (pointedAt: the
  * mouse over it, its lip a little brighter) */
 void drawLcdWindow(juce::Graphics &, juce::Rectangle<float> r);
 void drawLcd(juce::Graphics &, juce::Rectangle<float> r, const juce::String &line1, const juce::String &line2, bool pointedAt,
-             bool emissiveOnly = false);
+             bool emissiveOnly = false, float snapScale = 0.0f);
 /* red seven-segment digits behind a dark window (the SH-01A's display) */
 void drawDigits(juce::Graphics &, juce::Rectangle<float> r, const juce::String &digits, bool emissiveOnly = false);
 /* the name, OpenAM-01, in square dots centred in r (sc: the pixels a panel unit, for whole-pixel dots) */

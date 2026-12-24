@@ -340,9 +340,10 @@ private:
     std::vector<std::pair<float, int>> legends;
 };
 
-/* a lamp the panel blooms. The pass paints only this core; the part itself stays in paint(). */
+/* a lamp the panel blooms. The pass paints only this core; the part itself stays in paint(). frameScale: the lit
+ * frame's pixels per unit (the pass paints at half of it) */
 struct EmissivePainter {
-    virtual void paintEmissive(juce::Graphics &g) const = 0;
+    virtual void paintEmissive(juce::Graphics &g, float frameScale) const = 0;
     virtual ~EmissivePainter() = default;
 };
 
@@ -364,7 +365,7 @@ public:
     int sign = 0;                                   /* a sign on its face: -1 minus, 1 plus */
     bool repeats = false;                           /* held: pressed again and again (PREV, NEXT) */
     bool led = true;                                /* (none on a key that never lights) */
-    void paintEmissive(juce::Graphics &g) const override
+    void paintEmissive(juce::Graphics &g, float) const override
     {
         if (!led || lit <= 0.04f)
             return;
@@ -776,7 +777,7 @@ class BankLabel : public juce::Component, public Panel::Live, public EmissivePai
 {
 public:
     explicit BankLabel(Panel &pn) : panel(pn) { setInterceptsMouseClicks(false, false); }
-    void paintEmissive(juce::Graphics &g) const override
+    void paintEmissive(juce::Graphics &g, float) const override
     {
         drawDigits(g, getLocalBounds().toFloat(), juce::String(shown + 1).paddedLeft('0', 2), true);
     }
@@ -805,9 +806,10 @@ public:
         setTooltip("Click: patch list. Wheel: previous / next");
         setRepaintsOnMouseActivity(true);
     }
-    void paintEmissive(juce::Graphics &g) const override
+    void paintEmissive(juce::Graphics &g, float frameScale) const override
     {
-        drawLcd(g, getLocalBounds().toFloat(), panel.lcdLine(0), panel.lcdLine(1), false, true);
+        // The glow's dots snap to the frame's pixels, as paint()'s do, so the two line up.
+        drawLcd(g, getLocalBounds().toFloat(), panel.lcdLine(0), panel.lcdLine(1), false, true, frameScale);
     }
     void paint(juce::Graphics &g) override
     {
@@ -837,7 +839,7 @@ class LfoLed : public juce::Component, public Panel::Live, public EmissivePainte
 {
 public:
     explicit LfoLed(Panel &pn) : panel(pn) { setInterceptsMouseClicks(false, false); }
-    void paintEmissive(juce::Graphics &g) const override
+    void paintEmissive(juce::Graphics &g, float) const override
     {
         drawLed(g, getLocalBounds().toFloat().withSizeKeepingCentre(0.42f * P, 0.2f * P), shown, true);
     }
@@ -975,7 +977,7 @@ void addEmissiveBloom(juce::Image &frame, juce::Image &bloomSrc, juce::Image &bl
                     continue;
                 juce::Graphics::ScopedSaveState saved(emitters);
                 emitters.addTransform(juce::AffineTransform::translation((float)c->getX(), (float)c->getY()));
-                lamp->paintEmissive(emitters);
+                lamp->paintEmissive(emitters, (float)frame.getWidth() / (float)Am01Panel::W);
             }
         }
         blurAxis(bloomSrc, bloomTmp, pass.radius, true, bloomArea);
