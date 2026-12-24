@@ -433,6 +433,30 @@ int main(int argc, char **argv)
             lim->onClick();
         }
     }
+    if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get())) {
+        amEd->toggleSettings();
+        juce::StringArray shown;
+        std::function<void(juce::Component *)> collect = [&](juce::Component *c) {
+            if (auto *b = dynamic_cast<juce::Button *>(c))
+                shown.add(b->getButtonText());
+            if (auto *l = dynamic_cast<juce::Label *>(c))
+                shown.add(l->getText());
+            if (auto *t = dynamic_cast<juce::TabbedComponent *>(c))
+                for (int i = 0; i < t->getNumTabs(); i++)
+                    collect(t->getTabContentComponent(i));
+            for (auto *k : c->getChildren())
+                collect(k);
+        };
+        collect(amEd);
+        amEd->toggleSettings();
+        bool unreadHidden = true;
+        for (const char *unread : {"HW Safety Buffer:", "Turbo MIDI (vs Authentic 31.25 kbps UART)", "CPU Multicore Processing",
+                                   "OpenGL UI Acceleration (restart editor)", "Assignable Macros (1-8):",
+                                   "Authentic Hardware DAC Character"})
+            unreadHidden = unreadHidden && !shown.contains(unread);
+        check(shown.contains("Mono Note Priority:") && unreadHidden,
+              "Extended Settings hides the 6 controls that OpenAM-01 never reads");
+    }
     if (auto *panel = dynamic_cast<Am01Panel *>(ed->getChildComponent(0))) {
         panel->setPanelColour(juce::jmax(0, panelcolour::NAMES.indexOf(argc > 5 ? argv[5] : "GREY", true)));
         const int last = proc.programCount() - 1;

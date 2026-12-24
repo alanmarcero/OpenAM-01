@@ -2107,8 +2107,16 @@ void Am01Editor::toggleSettings()
         cb.onLoadCcProfile = [this](const juce::File &f) { proc.midiCc.loadProfile(f); };
         cb.onClose = [this] { resized(); };
 
+        // OpenAM-01 does not read these settings.
+        suite::ExtendedSettingsCapabilities caps;
+        caps.showSafetyBuffer = false;
+        caps.showTurboMidi = false;
+        caps.showMulticore = false;
+        caps.showOpenGl = false;
+        caps.showMacros = false;
+        caps.showAuthenticDac = false;
         settings_ = std::make_unique<suite::ExtendedSettingsDialog>(
-            proc.extendedSettings(), &proc.midiCc, &proc.mtsClient(), hw, std::move(cb), "OpenAM-01");
+            proc.extendedSettings(), &proc.midiCc, &proc.mtsClient(), hw, std::move(cb), "OpenAM-01", std::move(caps));
         addChildComponent(*settings_);
         syncThemeAndChrome();
     }
