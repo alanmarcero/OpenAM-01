@@ -342,18 +342,21 @@ public:
         std::string description;
         int expectedCount = -1;
         std::vector<double> cents;
+        bool descriptionRead = false;
 
         while (std::getline(iss, line)) {
             const auto first = line.find_first_not_of(" \t\r\n");
-            if (first == std::string::npos)
+            if (first != std::string::npos && line[first] == '!')
                 continue;
-            if (line[first] == '!')
-                continue;
-            const std::string trimmed = line.substr(first);
-            if (description.empty() && expectedCount < 0) {
-                description = trimmed;
+            // Scala: the first non-comment line is the description, also when it is empty.
+            if (!descriptionRead) {
+                descriptionRead = true;
+                description = first == std::string::npos ? std::string{} : line.substr(first);
                 continue;
             }
+            if (first == std::string::npos)
+                continue;
+            const std::string trimmed = line.substr(first);
             if (expectedCount < 0) {
                 expectedCount = std::atoi(trimmed.c_str());
                 if (expectedCount <= 0 || expectedCount > 128)
