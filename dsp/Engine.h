@@ -97,7 +97,8 @@ private:
     struct Voice {
         int note = -1, key = -1;                     /* key: what plays it (a MIDI key, the line, ...), -1 free */
         bool gate = false, used = false;
-        float pitch = 60.0f, target = 60.0f;         /* the VCO's note now, where portamento takes it */
+        // Double: in float, a step under half a float step rounds to zero, and the longest glide stops short.
+        double pitch = 60.0, target = 60.0;          /* the VCO's note now, where portamento takes it */
         bool glide = false;                          /* portamento active (re-evaluates P_PORTA_TIME each chunk) */
         float detPos = 0.0f;                         /* -1..1: UNISON's normalised spread (scaled by P_UNISON_DETUNE) */
         float panPos = 0.0f;                         /* -1..1: UNISON's stereo pan position (scaled by P_UNISON_SPREAD) */
@@ -110,7 +111,9 @@ private:
         float ph = 0.0f, sub = 1.0f;                 /* the VCO's phase, the sub's level */
         int subN = 0;                                /* the sub's count of VCO cycles (the two-octave ones) */
         BlRing ring;
-        float env = 0.0f, envOvs = 0.0f, amp = 0.0f; /* the ADSR, fast-attack IR3R01 overshoot, the GATE's level */
+        // Double, as pitch: in float, the longest decay stops above SUSTAIN.
+        double env = 0.0;                            /* the ADSR */
+        float envOvs = 0.0f, amp = 0.0f;             /* fast-attack IR3R01 overshoot, the GATE's level */
         uint8_t stage = 0;
         float f[4] = {};
         float hp1 = 0.0f, hp2 = 0.0f;
