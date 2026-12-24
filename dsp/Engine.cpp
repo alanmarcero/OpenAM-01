@@ -696,6 +696,8 @@ void Engine::monoTo(int note, bool legato, bool allowRetrig)
         assignStack(note, n, nullptr, legato);
     const float gain = stacking ? unisonGain(n, false) : 1.0f;
     const int pm = P[P_PORTA_MODE];
+    // AUTO does not glide between arpeggio steps (SH-101 manual p.32).
+    const bool arpLine = arpRunning && P[P_ARP] != ARP_OFF && !P[P_SEQ_PLAY];
     for (int j = 0; j < MAXV; j++) {
         Voice &v = V[j];
         const bool mine = v.key == K_STACK && v.gate;
@@ -710,7 +712,7 @@ void Engine::monoTo(int note, bool legato, bool allowRetrig)
         if (!stacking)
             v.stack = 1;
         const bool cont = legato && mine;
-        const bool canGlide = hasLastPitch && (pm == PM_ON || (pm == PM_AUTO && cont));
+        const bool canGlide = hasLastPitch && (pm == PM_ON || (pm == PM_AUTO && cont && !arpLine));
         startVoice(v, K_STACK, notes[j], detPos[j], panPos[j], gain, cont, canGlide, allowRetrig);
         if (resize && !cont) {
             // Join the held envelope and keep the new oscillator's own phase.

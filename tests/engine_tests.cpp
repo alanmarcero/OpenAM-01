@@ -739,6 +739,22 @@ int main(int argc, char **argv)
         auto bo = renderBuf(ea, 44100.0f, 0.10f);
         float fOv = peakHzOf(bo, (int)(0.02f * 44100), (int)(0.08f * 44100), 44100.0f, 240.0f, 550.0f);
         CHECK(fOv > 320.0f && fOv < 495.0f, "POLY+PORTA AUTO overlap did not glide (%.1f Hz)", fOv);
+
+        /* Arpeggio: only PORTAMENTO ON glides between steps, AUTO does not (SH-101 manual p.32) */
+        for (int pm : {PM_AUTO, PM_ON}) {
+            Engine e;
+            e.prepare(44100.0);
+            e.host(false, 0.0, 120.0, false);
+            e.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_PORTA_MODE, pm}, {P_PORTA_TIME, 200}, {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}}));
+            e.setParam(P_ARP_SCALE, 0); /* one step a beat: G4 starts at 0.5 s */
+            e.setParam(P_ARP, ARP_UP);
+            e.noteOn(60);
+            e.noteOn(67);
+            auto b = renderBuf(e, 44100.0f, 0.65f);
+            float f = peakHzOf(b, (int)(0.52f * 44100), (int)(0.62f * 44100), 44100.0f, 200.0f, 500.0f);
+            const bool atStep = std::fabs(1200.0f * std::log2(f / 392.00f)) < 25.0f;
+            CHECK(atStep == (pm == PM_AUTO), "ARP + PORTA %s: %.1f Hz 20-120 ms into the G4 step", pm == PM_AUTO ? "AUTO" : "ON", f);
+        }
     }
 
     /* 4. Hardware-verified LFO / PWM / VCF / ADSR physics */
