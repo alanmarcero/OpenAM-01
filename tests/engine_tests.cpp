@@ -671,6 +671,21 @@ int main(int argc, char **argv)
         float ft = peakHzOf(bt, 0, (int)bt.size(), 44100.0f, 200.0f, 500.0f);
         CHECK(std::fabs(1200.0f * std::log2(ft / 392.00f)) < 15.0f, "MONO+GATE+TRIG last-note priority failed: %.1f Hz", ft);
 
+        /* MONO + LFO trigger: low-note priority (SH-101 manual p.29) */
+        Engine el;
+        el.prepare(44100.0);
+        el.setPatch(patchWith({{P_ASSIGN, AS_MONO}, {P_ENV_TRIG, ET_LFO}, {P_LFO_RATE, 150}, {P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_ENV_S, 255}}));
+        el.noteOn(60);
+        play(el, 44100.0f, 0.04f);
+        el.noteOn(67);
+        auto bl = renderBuf(el, 44100.0f, 0.3f);
+        float fl = peakHzOf(bl, 0, (int)bl.size(), 44100.0f, 200.0f, 500.0f);
+        CHECK(std::fabs(1200.0f * std::log2(fl / 261.63f)) < 15.0f, "MONO+LFO low-note priority failed: %.1f Hz", fl);
+        el.noteOff(60);
+        auto bl2 = renderBuf(el, 44100.0f, 0.3f);
+        float fl2 = peakHzOf(bl2, 0, (int)bl2.size(), 44100.0f, 200.0f, 500.0f);
+        CHECK(std::fabs(1200.0f * std::log2(fl2 / 392.00f)) < 15.0f, "MONO+LFO release of the low key did not move to G4: %.1f Hz", fl2);
+
         /* MONO + GATE + Sustain Pedal CC64: releasing C4 under sustain then pressing E4 stays legato (no attack reset) */
         Engine es;
         es.prepare(44100.0);

@@ -485,9 +485,9 @@ void Engine::keyDown(int note)
             return (int)*std::max_element(keys, keys + nKeys);
         if (notePriorityMode == 1)
             return (int)keys[nKeys - 1];
-        if (P[P_ENV_TRIG] == ET_GATE)
-            return (int)*std::min_element(keys, keys + nKeys);   /* SH-01A GATE: low-note priority */
-        return (int)keys[nKeys - 1];                             /* GATE+TRIG / LFO: last-note priority */
+        if (P[P_ENV_TRIG] != ET_GATE_TRIG)
+            return (int)*std::min_element(keys, keys + nKeys);   // GATE and LFO: low-note priority (SH-101 manual p.29)
+        return (int)keys[nKeys - 1];                             // GATE+TRIG: last-note priority
     };
     const bool wasHeld = nKeys > 0;
     const bool gateHeld = wasHeld || ((P[P_HOLD] || susOn) && V[0].key == K_STACK && V[0].gate);
@@ -554,7 +554,7 @@ void Engine::keyUp(int note)
             return (int)*std::max_element(keys, keys + nKeys);
         if (notePriorityMode == 1)
             return (int)keys[nKeys - 1];
-        if (P[P_ENV_TRIG] == ET_GATE)
+        if (P[P_ENV_TRIG] != ET_GATE_TRIG)
             return (int)*std::min_element(keys, keys + nKeys);
         return (int)keys[nKeys - 1];
     };
