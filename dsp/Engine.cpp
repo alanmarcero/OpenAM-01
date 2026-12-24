@@ -207,6 +207,9 @@ inline void stepCvLpfLinear(double &y, double x0, double x1, double h, double wc
 inline float coef(float sec, float sr, float k) { return 1.0f - std::exp(-k / (maxf(sec, 1e-5f) * sr)); }
 } // namespace
 
+// ES_REL falls 60 dB in 5.64 time constants, and a voice trim adds up to 3%.
+float Engine::releaseTailSeconds(int r) { return 6.0f * releaseTau(r); }
+
 /* ------------------------------------------------------------------- setup --- */
 Engine::Engine()
 {
