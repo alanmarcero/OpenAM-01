@@ -254,6 +254,29 @@ int main(int argc, char **argv)
               ("master tune A4 = 442 Hz plays A4 at 442 Hz (" + juce::String(a4Hz, 2) + " Hz)").toRawUTF8());
     }
     {
+        // SoftClip: a -6 dBFS sine passes unchanged, a +6 dBFS sine stays at or under the ceiling.
+        suite::SafetyLimiter lim;
+        lim.prepare(48000.0);
+        lim.setMode(suite::SafetyLimiter::Mode::SoftClip);
+        std::vector<float> quiet(4800), loud(4800);
+        for (size_t i = 0; i < quiet.size(); i++) {
+            const float s = std::sin(juce::MathConstants<float>::twoPi * 1000.0f * (float)i / 48000.0f);
+            quiet[i] = 0.5f * s;
+            loud[i] = 2.0f * s;
+        }
+        const std::vector<float> quietIn = quiet;
+        lim.process(quiet.data(), quiet.data(), (int)quiet.size());
+        lim.process(loud.data(), loud.data(), (int)loud.size());
+        float quietChange = 0.0f, loudPeak = 0.0f;
+        for (size_t i = 0; i < quiet.size(); i++) {
+            quietChange = juce::jmax(quietChange, std::abs(quiet[i] - quietIn[i]));
+            loudPeak = juce::jmax(loudPeak, std::abs(loud[i]));
+        }
+        check(quietChange == 0.0f && loudPeak <= juce::Decibels::decibelsToGain(lim.ceilingDb()),
+              ("SoftClip leaves -6 dBFS unchanged (max change " + juce::String(quietChange, 4) + ") and caps +6 dBFS ("
+               + juce::String(loudPeak, 4) + ")").toRawUTF8());
+    }
+    {
         // Every note let go must end, at any host block size and event offset. Each event: its sample, the message.
         std::vector<std::pair<int, juce::MidiMessage>> ev = {
             {0, juce::MidiMessage::noteOn(1, 60, (juce::uint8)100)},
