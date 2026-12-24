@@ -3,6 +3,9 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.7.5
+- Right-click and Alt-click on a toolbar button or the master volume do nothing. Before, they ran the button, moved the volume to the pointer or reset it to 0 dB.
+
 ## 0.7.4
 - MENU lists MIDI CC MAPPING..., which opens Lock Param, CC Assignment and Value for any parameter. NOISE MODE, LFO MODE, POLY VOICES, HOST SYNC and QUALITY have no panel control, so they had no such menu.
 
