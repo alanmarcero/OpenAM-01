@@ -219,6 +219,41 @@ int main(int argc, char **argv)
         proc.applyExtendedSettings(ext);
     }
     {
+        // Master tune A4 = 442 Hz: time the upward zero crossings of the init saw on A4.
+        Am01Processor tp;
+        tp.setPlayConfigDetails(0, 2, 48000.0, 512);
+        tp.prepareToPlay(48000.0, 512);
+        tp.initPatch();
+        auto tuned = tp.extendedSettings();
+        tuned.rt.masterTuneA4Hz = 442.0;
+        tuned.rt.vintageDrift = 0.0f;
+        tp.applyExtendedSettings(tuned);
+        juce::AudioBuffer<float> tb(2, 512);
+        int crossings = 0, firstCross = -1, lastCross = -1;
+        float prev = 0.0f;
+        for (int b = 0; b < 120; b++) {
+            juce::MidiBuffer m;
+            if (b == 0)
+                m.addEvent(juce::MidiMessage::noteOn(1, 69, (juce::uint8)100), 0);
+            tb.clear();
+            tp.processBlock(tb, m);
+            if (b < 20)
+                continue; // skip the attack
+            const float *x = tb.getReadPointer(0);
+            for (int i = 0; i < 512; i++) {
+                if (prev < 0.0f && x[i] >= 0.0f) {
+                    lastCross = b * 512 + i;
+                    firstCross = firstCross < 0 ? lastCross : firstCross;
+                    crossings++;
+                }
+                prev = x[i];
+            }
+        }
+        const double a4Hz = (crossings - 1) * 48000.0 / juce::jmax(1, lastCross - firstCross);
+        check(std::abs(a4Hz - 442.0) < 0.1,
+              ("master tune A4 = 442 Hz plays A4 at 442 Hz (" + juce::String(a4Hz, 2) + " Hz)").toRawUTF8());
+    }
+    {
         // Every note let go must end, at any host block size and event offset. Each event: its sample, the message.
         std::vector<std::pair<int, juce::MidiMessage>> ev = {
             {0, juce::MidiMessage::noteOn(1, 60, (juce::uint8)100)},
