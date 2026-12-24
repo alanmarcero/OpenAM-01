@@ -290,6 +290,46 @@ int main(int argc, char **argv)
               && !suite::LastSessionState::isPluginHelperProcessName("reaper"),
           "auval, pluginval and the VST3 test host do not write the last session");
     {
+        // After a crash the Standalone restores its autosave. JUCE then applies the older state from the app's settings
+        // file, and the newer autosave must win. The options match src/suite/LowLatencyStandaloneApp.cpp.
+        juce::PropertiesFile::Options app;
+        app.applicationName = "OpenAM-01";
+        app.filenameSuffix = ".settings";
+        app.osxLibrarySubFolder = "Application Support";
+        app.folderName = "";
+        const juce::File settingsFile = app.getDefaultFile();
+        const bool settingsDirExisted = settingsFile.getParentDirectory().isDirectory();
+        juce::MemoryBlock savedSettings;
+        const bool settingsSaved = settingsFile.loadFileAsData(savedSettings);
+        const auto autosave = juce::File::getSpecialLocation(juce::File::tempDirectory)
+            .getChildFile("openam-01-crash-test.bin");
+        juce::MemoryBlock cleanQuit, crashed;
+        {
+            Am01Processor p;
+            p.setValue(am::P_VCF_FREQ, 100);
+            p.getStateInformation(cleanQuit);
+            p.setValue(am::P_VCF_FREQ, 200);
+            p.getStateInformation(crashed);
+        }
+        autosave.replaceWithData(crashed.getData(), crashed.getSize());
+        settingsFile.create();
+        settingsFile.setLastModificationTime(juce::Time::getCurrentTime() - juce::RelativeTime::hours(1));
+        juce::AudioProcessor::setTypeOfNextNewPlugin(juce::AudioProcessor::wrapperType_Standalone);
+        {
+            Am01Processor p;
+            p.lastSessionForTesting().enableForTesting(autosave);
+            p.setStateInformation(cleanQuit.getData(), (int)cleanQuit.getSize());
+            check(p.value(am::P_VCF_FREQ) == 200, "after a crash the Standalone keeps its newer autosave");
+        }
+        juce::AudioProcessor::setTypeOfNextNewPlugin(juce::AudioProcessor::wrapperType_Undefined);
+        autosave.deleteFile();
+        settingsFile.deleteFile();
+        if (settingsSaved)
+            settingsFile.replaceWithData(savedSettings.getData(), savedSettings.getSize());
+        if (!settingsDirExisted)
+            settingsFile.getParentDirectory().deleteRecursively();
+    }
+    {
         // Every note let go must end, at any host block size and event offset. Each event: its sample, the message.
         std::vector<std::pair<int, juce::MidiMessage>> ev = {
             {0, juce::MidiMessage::noteOn(1, 60, (juce::uint8)100)},

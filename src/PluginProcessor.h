@@ -84,6 +84,7 @@ public:
     // Commercial suite API
     const suite::ExtendedSettings &extendedSettings() const noexcept { return extendedSettings_; }
     void applyExtendedSettings(const suite::ExtendedSettings &s);
+    suite::LastSessionState &lastSessionForTesting() noexcept { return lastSession_; }
     suite::PatchBankManager &patchManager() noexcept { return patchManager_; }
     const suite::MtsEspClient &mtsClient() const noexcept { return mtsClient_; }
     const suite::TuningTable &tuningTable() const noexcept { return tuningTable_; }
