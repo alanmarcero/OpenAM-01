@@ -3,6 +3,27 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.7.3
+- MONO with ENV TRIG set to LFO plays the lowest held key, as GATE does (owner's manual p. 29).
+- PORTAMENTO AUTO no longer glides between arpeggio steps (owner's manual p. 32).
+- BENDER VCO at full slider bends one octave, not two (owner's manual p. 31).
+- A custom tuning no longer adds the Extended Settings master tune twice.
+- The SoftClip safety limiter passes audio below 0.70 x the ceiling unchanged.
+- The patch browser export button reads "Exp .PRM", the format it writes.
+- A dropped .kbm file now maps the loaded .scl tuning, as the Settings "Load Keyboard Map" button does.
+- The LIM button colour follows the limiter mode after a click or a state load.
+- Scala files with an empty description line load.
+- Extended Settings hides the controls that OpenAM-01 does not use.
+- Standalone crash recovery reads the settings file the app writes.
+- pluginval, auval and the VST3 test host no longer write the last-session file.
+- The Settings Guide lists the file types that drag and drop imports, and the README lists CLAP among the default formats.
+- The envelope reaches SUSTAIN and portamento reaches its note at the longest DECAY and PORTA TIME settings. At 192 kHz the longest decay stopped 0.35 dB high with the cutoff 1.9 semitones high, and the longest glide stopped 7 cents short.
+- The plugin reports a tail that covers the longest release through the Post-FX echoes (up to 136 s; it reported 10 s), so offline bounces keep the whole tail.
+- Keys released while the host bypasses the plugin go dark on the on-screen keyboard.
+- The toolbar fits at the minimum editor width and the 50% zoom step. At 800 px the volume slider shrank to 0 or 1 px and the LIM button was cut.
+- The LCD glow lines up with its dots at 100% and 125% zoom. It drew a ghost copy of the LCD text.
+- The Copy A/B button is wide enough for its "A>B" label in the Windows font.
+
 ## 0.7.2
 - Default Unison Model to `Analog (60% detune)` for new instances, add front-panel `ANALOG` button/LED and quick Unison Body / Vintage presets, and remove manufacturer brand names across UI and docs.
 - Taper BA662 VCA release rail smoothly through sub-threshold to silence without abrupt cutoff.
