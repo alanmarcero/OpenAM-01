@@ -406,6 +406,21 @@ int main(int argc, char **argv)
         ed->setSize((int)std::lround(Am01Panel::W * scale), amEd->totalHeightForScale(scale));
     else
         ed->setSize((int)std::lround(Am01Panel::W * scale), (int)std::lround(Am01Panel::H * scale));
+    std::function<juce::TextButton *(juce::Component &, const juce::String &)> findButton =
+        [&](juce::Component &c, const juce::String &text) -> juce::TextButton * {
+        auto *b = dynamic_cast<juce::TextButton *>(&c);
+        if (b != nullptr && b->getButtonText() == text)
+            return b;
+        for (auto *k : c.getChildren())
+            if (auto *found = findButton(*k, text))
+                return found;
+        return nullptr;
+    };
+    if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get())) {
+        amEd->toggleBrowser();
+        check(findButton(*ed, "Exp .PRM") != nullptr, "the patch browser export button reads Exp .PRM");
+        amEd->toggleBrowser();
+    }
     if (auto *panel = dynamic_cast<Am01Panel *>(ed->getChildComponent(0))) {
         panel->setPanelColour(juce::jmax(0, panelcolour::NAMES.indexOf(argc > 5 ? argv[5] : "GREY", true)));
         const int last = proc.programCount() - 1;

@@ -58,6 +58,7 @@ public:
         std::function<void()> onPastePatch;
         std::function<void()> onImportFiles;
         std::function<void()> onExportSyx;
+        juce::String exportSyxLabel = "Exp .syx";
         std::function<void()> onExportZip;
         std::function<void(const juce::String &bankName)> onCreateUserBank;
         std::function<void(const juce::String &bankId, const juce::String &newName)> onRenameUserBank;
@@ -290,7 +291,7 @@ public:
         wireOptBtn(copyBtn_, "Copy", static_cast<bool>(cb_.onCopyPatch), [this]() { if (cb_.onCopyPatch) cb_.onCopyPatch(); });
         wireOptBtn(pasteBtn_, "Paste", static_cast<bool>(cb_.onPastePatch), [this]() { if (cb_.onPastePatch) cb_.onPastePatch(); });
         wireOptBtn(importBtn_, "Import", static_cast<bool>(cb_.onImportFiles), [this]() { if (cb_.onImportFiles) cb_.onImportFiles(); });
-        wireOptBtn(exportSyxBtn_, "Exp .syx", static_cast<bool>(cb_.onExportSyx), [this]() { if (cb_.onExportSyx) cb_.onExportSyx(); });
+        wireOptBtn(exportSyxBtn_, cb_.exportSyxLabel, static_cast<bool>(cb_.onExportSyx), [this]() { if (cb_.onExportSyx) cb_.onExportSyx(); });
         wireOptBtn(exportZipBtn_, "Exp .zip", static_cast<bool>(cb_.onExportZip), [this]() { if (cb_.onExportZip) cb_.onExportZip(); });
 
         reload();
