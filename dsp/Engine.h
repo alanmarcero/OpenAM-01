@@ -91,6 +91,7 @@ public:
     float lfoValue() const { return lfoOut; }
     bool clockBeat() const { return pos - std::floor(pos) < 0.5; }
     float bpmNow() const { return bpmCur; }
+    static float releaseTailSeconds(int r);          /* seconds for the release at R = r to fall 60 dB */
 
 private:
     struct Voice {

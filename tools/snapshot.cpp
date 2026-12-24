@@ -254,6 +254,65 @@ int main(int argc, char **argv)
               ("master tune A4 = 442 Hz plays A4 at 442 Hz (" + juce::String(a4Hz, 2) + " Hz)").toRawUTF8());
     }
     {
+        // The tail lasts until the release at R = 255 falls 60 dB, plus the echoes of a 1.2 s delay at 0.88 feedback.
+        Am01Processor rp;
+        rp.setPlayConfigDetails(0, 2, 48000.0, 512);
+        rp.prepareToPlay(48000.0, 512);
+        rp.initPatch();
+        rp.setValue(am::P_ENV_R, 255);
+        juce::AudioBuffer<float> rb(2, 512);
+        float notePeak = 0.0f;
+        int lastLoud = 0;
+        for (int b = 0; b < 3000; b++) {
+            juce::MidiBuffer m;
+            if (b == 0)
+                m.addEvent(juce::MidiMessage::noteOn(1, 60, (juce::uint8)100), 0);
+            if (b == 10)
+                m.addEvent(juce::MidiMessage::noteOff(1, 60), 0);
+            rb.clear();
+            rp.processBlock(rb, m);
+            const float peak = rb.getMagnitude(0, 0, 512);
+            if (b < 10)
+                notePeak = juce::jmax(notePeak, peak);
+            else if (peak > 0.001f * notePeak)
+                lastLoud = b;
+        }
+        const double releaseT60 = (lastLoud - 9) * 512 / 48000.0;
+        check(rp.getTailLengthSeconds() >= releaseT60,
+              ("the tail (" + juce::String(rp.getTailLengthSeconds(), 1) + " s) lasts until R = 255 falls 60 dB ("
+               + juce::String(releaseT60, 1) + " s)").toRawUTF8());
+
+        suite::PostFxRack fx;
+        fx.prepare(48000.0);
+        suite::PostFxRack::Params fp;
+        fp.enabled = fp.delayOn = true;
+        fp.delaySync = false;
+        fp.delayMs = 1200.0f;
+        fp.delayFeedback = 0.88f;
+        fp.delayDamp = 0.0f;
+        fp.delayMix = 1.0f;
+        std::vector<float> l(4800), r(4800);
+        int lastEcho = 0;
+        for (int b = 0; b < 1000; b++) {
+            std::fill(l.begin(), l.end(), 0.0f);
+            std::fill(r.begin(), r.end(), 0.0f);
+            l[0] = r[0] = b == 0 ? 1.0f : 0.0f;
+            fx.process(l.data(), r.data(), (int)l.size(), fp, 120.0);
+            for (size_t i = 0; i < l.size(); i++)
+                if (std::abs(l[i]) > 0.001f || std::abs(r[i]) > 0.001f)
+                    lastEcho = b;
+        }
+        const double delayT60 = (lastEcho + 1) * 0.1;
+        auto ext = rp.extendedSettings();
+        ext.rt.postFx = fp;
+        rp.applyExtendedSettings(ext);
+        juce::MidiBuffer none;
+        rp.processBlock(rb, none);
+        check(rp.getTailLengthSeconds() >= releaseT60 + delayT60,
+              ("with the delay on, the tail (" + juce::String(rp.getTailLengthSeconds(), 1)
+               + " s) also lasts until the echoes fall 60 dB (" + juce::String(delayT60, 1) + " s more)").toRawUTF8());
+    }
+    {
         // SoftClip: a -6 dBFS sine passes unchanged, a +6 dBFS sine stays at or under the ceiling.
         suite::SafetyLimiter lim;
         lim.prepare(48000.0);

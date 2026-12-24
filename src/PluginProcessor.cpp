@@ -1257,6 +1257,10 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
 
     // Optional studio Post-FX Rack (bypassed by default)
     postFx_.process(L, R, n, audioRt_.postFx, bpm);
+    // 10 s stays the minimum, so no tail gets shorter than before.
+    tailSeconds_.store(std::max(10.0, Engine::releaseTailSeconds(engine.param(P_ENV_R))
+                                          + postFx_.tailSeconds(audioRt_.postFx, bpm)),
+                       std::memory_order_relaxed);
 
     // Panel volume + CC 7 / CC 11 + Safety Limiter + Master Trim
     const float vol = MidiCcMapping::valueForEntry(ccVolume_);

@@ -39,7 +39,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 10.0; }
+    double getTailLengthSeconds() const override { return tailSeconds_.load(std::memory_order_relaxed); }
 
     static constexpr int HOST_PROGRAMS = 1024;
     int getNumPrograms() override { return wrapperType == wrapperType_VST3 ? juce::jmax(HOST_PROGRAMS, programCount()) : programCount(); }
@@ -137,6 +137,7 @@ private:
 
     am::Engine engine;
     suite::PostFxRack postFx_;
+    std::atomic<double> tailSeconds_{10.0};
     suite::SafetyLimiter safetyLimiter_;
     juce::RangedAudioParameter *params[am::NPARAM] = {};
     std::atomic<float> *raw[am::NPARAM] = {};

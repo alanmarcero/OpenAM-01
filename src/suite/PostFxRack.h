@@ -253,6 +253,21 @@ public:
         }
     }
 
+    // Seconds for the delay and the reverb to fall 60 dB. The damping only makes it shorter.
+    double tailSeconds(const Params &p, double bpm) const noexcept
+    {
+        if (!p.enabled)
+            return 0.0;
+        const double drop60 = std::log(1000.0);
+        const double delayFb = std::max(0.001f, safeClampF(p.delayFeedback, 0.0f, 0.88f, 0.35f));
+        const double revFb = 0.70f + 0.25f * safeClampF(p.reverbSize, 0.0f, 1.0f, 0.62f);
+        const double delaySec = computeDelaySeconds(p, bpm) * (1.0 + drop60 / -std::log(delayFb));
+        const double combSec = static_cast<double>(combR_[3].size()) / sr_; // the longest comb
+        const double reverbSec = combSec * drop60 / -std::log(revFb);
+        return (p.delayOn && p.delayMix > 0.001f ? delaySec : 0.0)
+               + (p.reverbOn && p.reverbMix > 0.001f ? reverbSec : 0.0);
+    }
+
     static std::unique_ptr<juce::XmlElement> toXml(const Params &p)
     {
         auto xml = std::make_unique<juce::XmlElement>("PostFxRack");
