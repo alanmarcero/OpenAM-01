@@ -706,13 +706,14 @@ void drawMetalSwitch(juce::Graphics &g, juce::Rectangle<float> r, int n, int pos
 }
 
 void drawDotMatrix(juce::Graphics &g, juce::Rectangle<float> r, const juce::StringArray &lines, int cols, juce::Colour lit,
-                   juce::Colour unlit, bool emissiveOnly)
+                   juce::Colour unlit, bool emissiveOnly, float snapScale)
 {
     using namespace juce;
     /* square dots: a character five across and a dot apart, the lines a dot and a half apart; the pitch and the
      * origin in whole pixels, so every dot comes out the same at any scale */
     const int cell = lcdfont::COLS + 1, dotCols = cols * cell - 1, dotRows = lines.size() * lcdfont::ROWS;
-    const float sc = g.getInternalContext().getPhysicalPixelScaleFactor(), gapDots = 1.5f;
+    const float physical = g.getInternalContext().getPhysicalPixelScaleFactor();
+    const float sc = snapScale > 0.0f ? snapScale : physical, gapDots = 1.5f;
     const float tallDots = (float)dotRows + gapDots * (float)(lines.size() - 1);
     const float fit = jmin(r.getWidth() / (float)dotCols, r.getHeight() / tallDots);
     const float pitch = jmax(1.0f, std::floor(fit * sc)) / sc, lineGap = std::round(pitch * gapDots * sc) / sc;
@@ -790,13 +791,13 @@ void drawLcdWindow(juce::Graphics &g, juce::Rectangle<float> r)
 }
 
 void drawLcd(juce::Graphics &g, juce::Rectangle<float> r, const juce::String &line1, const juce::String &line2, bool pointedAt,
-             bool emissiveOnly)
+             bool emissiveOnly, float snapScale)
 {
     using namespace juce;
     if (emissiveOnly) {
         const auto glass = r.reduced(LCD_BEZEL, LCD_BEZEL_Y);
         drawDotMatrix(g, glass.withSizeKeepingCentre(358.0f, glass.getHeight()), StringArray(line1, line2), 20, col::lcdInk,
-                      col::lcdInk.withAlpha(0.07f), true);
+                      col::lcdInk.withAlpha(0.07f), true, snapScale);
         return;
     }
     if (pointedAt) {                                   /* (drawLcdWindow's lip, 10% brighter) */

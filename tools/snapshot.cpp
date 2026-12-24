@@ -585,6 +585,29 @@ int main(int argc, char **argv)
         juce::PNGImageFormat().writeImageToStream(img, os);
     }
     std::printf("wrote %s (%d x %d)\n", f.getFullPathName().toRawUTF8(), img.getWidth(), img.getHeight());
+    if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get())) {
+        // At 100% and 125% the LCD glow must land on its dots: line 1's blank cells (columns 5 to 14) stay dark.
+        juce::Component *lcd = nullptr;
+        for (auto *k : parts())
+            if (auto *t = dynamic_cast<juce::SettableTooltipClient *>(k);
+                t != nullptr && t->getTooltip().startsWith("Click: patch list"))
+                lcd = k;
+        const auto shotBounds = ed->getBounds();
+        for (const float s : {1.0f, 1.25f}) {
+            ed->setSize((int)std::lround(Am01Panel::W * s), amEd->totalHeightForScale(s));
+            const auto shot = ed->createComponentSnapshot(ed->getLocalBounds());
+            // The glass of drawLcd in src/ui/Look.cpp, and its 119 dots a whole number of pixels apart
+            const auto glass = ed->getLocalArea(lcd, lcd->getLocalBounds()).toFloat().reduced(9.0f * s, 6.5f * s);
+            const float pitch = std::floor(358.0f / 119.0f * s), x0 = glass.getCentreX() - pitch * 119.0f * 0.5f;
+            int maxRed = 0;
+            for (int y = (int)glass.getY(); y < (int)glass.getCentreY(); y++)
+                for (int x = (int)(x0 + pitch * 30.0f); x < (int)(x0 + pitch * 89.0f); x++)
+                    maxRed = juce::jmax(maxRed, (int)shot.getPixelAt(x, y).getRed());
+            check(maxRed < 60, ("at " + juce::String(s, 2) + "x the LCD glow lines up with its dots (blank cells: red "
+                                + juce::String(maxRed) + ")").toRawUTF8());
+        }
+        ed->setBounds(shotBounds);
+    }
     {
         auto src = juce::Desktop::getInstance().getMainMouseSource();
         auto left = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier);
