@@ -1324,7 +1324,8 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         calibration += vintage * (drift + thermal) * vintageDriftScale;
     }
     const float transSemi = 12.0f * (float)(P[P_OCTAVE] - OCT_M) + (float)keyTrans;
-    const float bendRange = bendRangeOverride > 0 ? (float)bendRangeOverride : minf(24.0f, (float)P[P_BEND_VCO] * 0.1f);
+    // BENDER VCO at 255 bends 1200 cents (SH-101 manual p.31).
+    const float bendRange = bendRangeOverride > 0 ? (float)bendRangeOverride : 12.0f * unit(P[P_BEND_VCO]);
     const int clampedNote = v.note < 0 ? 0 : v.note > 127 ? 127 : v.note;
     const float microCents = masterTuneCents + tuningCents[clampedNote];
     const float mpeBendOffset = mpeOn ? (v.mpeBend * mpeBendSemi) : 0.0f;

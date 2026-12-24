@@ -824,6 +824,18 @@ int main(int argc, char **argv)
         CHECK(std::fabs(1200.0f * std::log2(fRng2 / fBase)) < 5.0f, "VCF Kybd wrongly tracked VCO Range (%.1f -> %.1f)", fBase, fRng2);
         CHECK(std::fabs(1200.0f * std::log2(fBnd / fBase)) < 5.0f, "VCF Kybd wrongly tracked BendVCO (%.1f -> %.1f)", fBase, fBnd);
 
+        /* BENDER VCO 255 with a full bend gives the maximum of 1200 cents (SH-101 manual p.31) */
+        {
+            Engine e;
+            e.prepare(44100.0);
+            e.setPatch(patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_BEND_VCO, 255}, {P_ENV_S, 255}}));
+            e.bend(1.0f);
+            e.noteOn(60);
+            auto b = renderBuf(e, 44100.0f, 0.3f);
+            float f = peakHzOf(b, (int)(0.1f * 44100), (int)(0.3f * 44100), 44100.0f, 300.0f, 1500.0f);
+            CHECK(std::fabs(1200.0f * std::log2(f / 523.25f)) < 5.0f, "BENDER VCO 255 full bend: %.1f Hz, want C5 523.3", f);
+        }
+
         /* VCF high-cutoff ceiling (Probe 21b): Cut=255 + Env=255 + Res=255 produces NO phantom audible self-oscillation */
         {
             Engine e;
