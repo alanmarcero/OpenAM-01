@@ -1136,7 +1136,7 @@ void Panel::patchMenu(juce::Rectangle<int> screen)
 
 void Panel::setupMenu(juce::Rectangle<int> screen)
 {
-    enum { COLOUR = 900, PANIC = 1000, KT_CLEAR };
+    enum { COLOUR = 900, PANIC = 1000, KT_CLEAR, CC_MAP };
     juce::PopupMenu m;
     auto choices = [this, &m](int p, const juce::String &title) {
         juce::PopupMenu sub;
@@ -1160,6 +1160,7 @@ void Panel::setupMenu(juce::Rectangle<int> screen)
     m.addSubMenu("PANEL COLOUR: " + panelcolour::NAMES[colour], colours);
     m.addSeparator();
     m.addItem(KT_CLEAR, "KEY TRANSPOSE: OFF", proc.keyTransNow.load() != 0);
+    m.addItem(CC_MAP, "MIDI CC MAPPING...");
     m.addItem(PANIC, "ALL NOTES OFF");
     juce::Component::SafePointer<Panel> self(this);
     menuOpen = true;
@@ -1175,6 +1176,8 @@ void Panel::setupMenu(juce::Rectangle<int> screen)
             panelcolour::save("OpenAM-01", r - COLOUR);
         } else if (r == KT_CLEAR) {
             self->proc.command(Am01Processor::C_KEY_TRANSPOSE, -1);
+        } else if (r == CC_MAP) {
+            self->proc.midiCc.showAllParametersMenu(*self->lcd);
         } else {
             int p = r / 100 - 1, v = r % 100 - 1 + PARAMS[p].lo;
             self->proc.setValue(p, v);
