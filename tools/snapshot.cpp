@@ -588,19 +588,29 @@ int main(int argc, char **argv)
         check(need <= (float)(abCopy->getWidth() - 2 * indent),
               ("the A>B label fits its button in Verdana, the Windows default font (needs " + juce::String(need, 1) + " of "
                + juce::String(abCopy->getWidth() - 2 * indent) + " px)").toRawUTF8());
-        // At the smallest editor only the patch box and the volume slider give up width.
+        // In the smallest editor the toolbar stays inside the editor, every button keeps its width, and the patch box and
+        // the volume slider keep the 130 and 44 px minimums of SuiteToolbar::resized.
         std::vector<int> widths;
         for (auto *c : bar->getChildren())
             widths.push_back(c->getWidth());
         const auto shotBounds = ed->getBounds();
         ed->setSize((int)(Am01Panel::W * 0.4f), amEd->totalHeightForScale(0.4f));
-        bool kept = true;
+        bool kept = ed->getLocalBounds().contains(ed->getLocalArea(bar, bar->getLocalBounds()));
+        int volW = 0;
         for (int i = 0; i < bar->getNumChildComponents(); i++) {
             auto *c = bar->getChildComponent(i);
-            if (c->isVisible() && c->getTitle() != "Patch Browser" && c->getTitle() != "Master Volume")
-                kept = kept && c->getWidth() == widths[(size_t)i];
+            int least = widths[(size_t)i];
+            if (c->getTitle() == "Patch Browser")
+                least = 130;
+            if (c->getTitle() == "Master Volume") {
+                least = 44;
+                volW = c->getWidth();
+            }
+            if (c->isVisible())
+                kept = kept && c->getWidth() >= least && bar->getLocalBounds().contains(c->getBounds());
         }
-        check(kept, "every toolbar button keeps its width in the smallest editor");
+        check(kept, ("every toolbar control keeps its minimum width inside the smallest editor (volume slider "
+                     + juce::String(volW) + " px)").toRawUTF8());
         ed->setBounds(shotBounds);
     }
     if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get())) {

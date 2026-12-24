@@ -1873,8 +1873,13 @@ void Am01Editor::resized()
 {
     const int w = getWidth();
     const int h = getHeight();
-    if (toolbar_ != nullptr)
-        toolbar_->setBounds(0, 0, w, kTopBarH);
+    if (toolbar_ != nullptr) {
+        // The toolbar controls need 853 px. A narrower editor scales the toolbar down. The layout height stays 30 px,
+        // so the button labels keep their font size.
+        const float barScale = std::min(1.0f, (float)std::max(1, w) / 853.0f);
+        toolbar_->setBounds(0, 0, juce::roundToInt((float)w / barScale), kTopBarH);
+        toolbar_->setTransform(juce::AffineTransform::scale(barScale));
+    }
     const int bottomH = hoverBar_.isVisible() ? kBottomBarH : 0;
     if (bottomH > 0)
         hoverBar_.setBounds(0, h - bottomH, w, bottomH);
