@@ -48,6 +48,8 @@ struct ExtendedSettingsCapabilities
     bool showMacros = true;
     bool showNotePriority = true;
     bool showAuthenticDac = true;
+    bool hasPanelQuality = false;
+    int maxQualityIndex = 2;
 };
 
 class ExtendedSettingsDialog final : public juce::Component
@@ -168,10 +170,28 @@ private:
                 settings_.rt.limiterMode = static_cast<int>(SafetyLimiter::Mode::Brickwall);
             emitChange();
         });
-        addCombo("Realtime Quality:", {"1x Low-Latency", "2x Standard", "4x High Quality"}, settings_.rt.realtimeQuality,
-                 [this](int idx) { settings_.rt.realtimeQuality = idx; emitChange(); });
-        addCombo("Offline Render Quality:", {"1x Low-Latency", "2x Standard", "4x High Quality"}, settings_.rt.offlineQuality,
-                 [this](int idx) { settings_.rt.offlineQuality = idx; emitChange(); });
+        auto addQualityCombo = [&](const juce::String &label, int curVal, std::function<void(int)> fn) {
+            auto *lbl = new juce::Label({}, label);
+            lbl->setBounds(12, y, 160, 22);
+            page->addAndMakeVisible(lbl);
+            auto *cb = new juce::ComboBox();
+            if (caps_.hasPanelQuality)
+                cb->addItem("Auto (Panel Quality)", 9);
+            cb->addItem("1x Low-Latency", 10);
+            cb->addItem(caps_.maxQualityIndex == 1 ? "2x High Quality" : "2x Standard", 11);
+            if (caps_.maxQualityIndex >= 2)
+                cb->addItem("4x High Quality", 12);
+            const int minVal = caps_.hasPanelQuality ? -1 : 0;
+            cb->setSelectedId(std::clamp(curVal, minVal, caps_.maxQualityIndex) + 10, juce::dontSendNotification);
+            cb->onChange = [cb, cbFn = std::move(fn)]() { cbFn(cb->getSelectedId() - 10); };
+            cb->setBounds(176, y, 160, 22);
+            page->addAndMakeVisible(cb);
+            y += 28;
+        };
+        addQualityCombo("Realtime Quality:", settings_.rt.realtimeQuality,
+                        [this](int val) { settings_.rt.realtimeQuality = val; emitChange(); });
+        addQualityCombo("Offline Render Quality:", settings_.rt.offlineQuality,
+                        [this](int val) { settings_.rt.offlineQuality = val; emitChange(); });
         addCombo("Safety Limiter:", {"Off", "Soft Clip (0 smp)", "Brickwall (0 smp)", "Lookahead (64 smp)"},
                  settings_.rt.limiterMode, [this](int idx) { settings_.rt.limiterMode = idx; emitChange(); });
         if (caps_.showSafetyBuffer) {

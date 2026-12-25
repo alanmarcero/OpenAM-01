@@ -2125,6 +2125,7 @@ void Am01Editor::toggleSettings()
         caps.showOpenGl = false;
         caps.showMacros = false;
         caps.showAuthenticDac = false;
+        caps.hasPanelQuality = true;
         settings_ = std::make_unique<suite::ExtendedSettingsDialog>(
             proc.extendedSettings(), &proc.midiCc, &proc.mtsClient(), hw, std::move(cb), "OpenAM-01", std::move(caps));
         addChildComponent(*settings_);
