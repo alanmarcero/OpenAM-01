@@ -3,6 +3,9 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.7.6
+- Extended Settings Realtime Quality and Offline Render Quality offer Auto (Panel Quality) alongside 1x, 2x and 4x overrides, defaulting to Auto and migrating saved version 1 sessions so the panel QUALITY switch stays live while 2x Standard forces 2x oversampling.
+
 ## 0.7.5
 - Right-click and Alt-click on a toolbar button or the master volume do nothing. Before, they ran the button, moved the volume to the pointer or reset it to 0 dB.
 
