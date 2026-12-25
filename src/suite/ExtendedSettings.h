@@ -590,8 +590,8 @@ enum class NotePriorityMode : int
 struct RtSettings
 {
     bool zeroLatencyMode = false;
-    int realtimeQuality = 1;  // 0=1x, 1=2x, 2=4x
-    int offlineQuality = 2;   // 0=1x, 1=2x, 2=4x
+    int realtimeQuality = -1; // -1=Auto (panel), 0=1x, 1=2x, 2=4x
+    int offlineQuality = 2;   // -1=Auto (panel), 0=1x, 1=2x, 2=4x
     int safetyBufferBlocks = 0;
     int dspClockPercent = 100;
     bool turboMidi = true;
@@ -661,7 +661,7 @@ struct ExtendedSettings
     std::unique_ptr<juce::XmlElement> toXml() const
     {
         auto xml = std::make_unique<juce::XmlElement>("OpenAMExtendedSettings");
-        xml->setAttribute("version", 1);
+        xml->setAttribute("version", 2);
 
         // Audio & Latency
         xml->setAttribute("zeroLatencyMode", rt.zeroLatencyMode);
@@ -748,9 +748,12 @@ struct ExtendedSettings
         if (xml == nullptr || !xml->hasTagName("OpenAMExtendedSettings"))
             return;
 
+        const int ver = xml->getIntAttribute("version", 1);
         rt.zeroLatencyMode = xml->getBoolAttribute("zeroLatencyMode", rt.zeroLatencyMode);
-        rt.realtimeQuality = std::clamp(xml->getIntAttribute("realtimeQuality", rt.realtimeQuality), 0, 2);
-        rt.offlineQuality = std::clamp(xml->getIntAttribute("offlineQuality", rt.offlineQuality), 0, 2);
+        rt.realtimeQuality = std::clamp(xml->getIntAttribute("realtimeQuality", rt.realtimeQuality), -1, 2);
+        if (ver < 2 && rt.realtimeQuality == 1)
+            rt.realtimeQuality = -1;
+        rt.offlineQuality = std::clamp(xml->getIntAttribute("offlineQuality", rt.offlineQuality), -1, 2);
         rt.safetyBufferBlocks = std::clamp(xml->getIntAttribute("safetyBufferBlocks", rt.safetyBufferBlocks), 0, 2);
         rt.dspClockPercent = std::clamp(xml->getIntAttribute("dspClockPercent", rt.dspClockPercent), 50, 150);
         rt.turboMidi = xml->getBoolAttribute("turboMidi", rt.turboMidi);

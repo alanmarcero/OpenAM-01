@@ -636,6 +636,44 @@ int main(int argc, char **argv)
             unreadHidden = unreadHidden && !shown.contains(unread);
         check(shown.contains("Mono Note Priority:") && unreadHidden,
               "Extended Settings hides the 6 controls that OpenAM-01 never reads");
+
+        // SUITE-005: default realtimeQuality (-1) follows panel QUALITY, overrides force 1x/2x/4x, and v1 XML migrates 1 -> -1.
+        juce::XmlElement v1("OpenAMExtendedSettings");
+        v1.setAttribute("version", 1);
+        v1.setAttribute("realtimeQuality", 1);
+        juce::XmlElement v2("OpenAMExtendedSettings");
+        v2.setAttribute("version", 2);
+        v2.setAttribute("realtimeQuality", 1);
+        suite::ExtendedSettings migrated, explicit2x;
+        migrated.fromXml(&v1);
+        explicit2x.fromXml(&v2);
+        auto renderQual = [](int rtQual, int panelQual) {
+            Am01Processor qp;
+            qp.setPlayConfigDetails(0, 2, 48000.0, 256);
+            qp.prepareToPlay(48000.0, 256);
+            qp.setCurrentProgram(0);
+            qp.setValue(am::P_QUALITY, panelQual);
+            auto s = qp.extendedSettings();
+            s.rt.vintageDrift = 0.0f;
+            s.rt.unisonModel = 0;
+            s.rt.realtimeQuality = rtQual;
+            qp.applyExtendedSettings(s);
+            juce::AudioBuffer<float> b(2, 256);
+            juce::MidiBuffer on;
+            on.addEvent(juce::MidiMessage::noteOn(1, 96, (juce::uint8)110), 0);
+            b.clear();
+            qp.processBlock(b, on);
+            return std::vector<float>(b.getReadPointer(0), b.getReadPointer(0) + 256);
+        };
+        const auto autoEco = renderQual(-1, 0);
+        const auto autoHigh = renderQual(-1, 1);
+        const auto force1x = renderQual(0, 1);
+        const auto force2x = renderQual(1, 1);
+        const auto force4x = renderQual(2, 0);
+        check(proc.extendedSettings().rt.realtimeQuality == -1 && migrated.rt.realtimeQuality == -1
+                  && explicit2x.rt.realtimeQuality == 1 && autoEco != autoHigh && force1x != force2x
+                  && force2x == autoEco && force4x == autoHigh,
+              "Realtime Quality defaults to Auto (Panel Quality), migrates v1, and forces 1x/2x/4x overrides");
     }
     if (auto *panel = dynamic_cast<Am01Panel *>(ed->getChildComponent(0))) {
         panel->setPanelColour(juce::jmax(0, panelcolour::NAMES.indexOf(argc > 5 ? argv[5] : "GREY", true)));

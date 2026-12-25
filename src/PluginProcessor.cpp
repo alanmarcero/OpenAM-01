@@ -1131,7 +1131,7 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
     engine.setNotePriorityOverride(std::clamp(audioRt_.notePriority, 0, 2) + 1);
     engine.setPitchBendRangeOverride(audioRt_.pitchBendRangeOverride);
     const int qIdx = isNonRealtime() ? audioRt_.offlineQuality : audioRt_.realtimeQuality;
-    engine.setQualityOverride(qIdx == 0 ? 1 : (qIdx == 2 ? 4 : 0));
+    engine.setQualityOverride(qIdx == 0 ? 1 : (qIdx == 1 ? 2 : (qIdx == 2 ? 4 : 0)));
 
     // Lock-free SPSC patch & sequence queues
     Program nextPatch;
