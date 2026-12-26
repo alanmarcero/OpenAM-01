@@ -369,7 +369,7 @@ private:
 
         auto *mpeOn = new SafeToggleButton("Enable MPE (Per-Note Bend / Slide CC74 / Pressure)");
         mpeOn->setToggleState(settings_.rt.mpeEnabled, juce::dontSendNotification);
-        mpeOn->setBounds(12, y, 330, 22);
+        mpeOn->setBounds(12, y, 344, 22);
         mpeOn->onClick = [this, mpeOn]() { settings_.rt.mpeEnabled = mpeOn->getToggleState(); emitChange(); };
         page->addAndMakeVisible(mpeOn);
         y += 28;
@@ -562,7 +562,7 @@ private:
         auto addToggle = [&](const juce::String &txt, bool val, std::function<void(bool)> fn) {
             auto *tb = new SafeToggleButton(txt);
             tb->setToggleState(val, juce::dontSendNotification);
-            tb->setBounds(12, y, 330, 22);
+            tb->setBounds(12, y, hwInfo_.isHardwareEmulator ? 344 : 460, 22);
             tb->onClick = [tb, cbFn = std::move(fn)]() { cbFn(tb->getToggleState()); };
             page->addAndMakeVisible(tb);
             y += 26;

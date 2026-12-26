@@ -162,6 +162,10 @@ public:
         auditionBtn_.setButtonText("Audition");
         auditionBtn_.setTooltip("Auto-audition note/chord when selecting a patch");
         auditionBtn_.setClickingTogglesState(true);
+        auditionBtn_.onClick = [this]() {
+            if (!auditionBtn_.getToggleState() && cb_.onStopAudition)
+                cb_.onStopAudition();
+        };
         addAndMakeVisible(auditionBtn_);
 
         // Left pane: Optional Import Bank CTA + Banks / Sources / Playlists list
@@ -299,10 +303,18 @@ public:
 
     ~PatchBrowserComponent() override
     {
+        if (cb_.onStopAudition)
+            cb_.onStopAudition();
         sourceChooser_.reset();
         bankList_.setModel(nullptr);
         patchList_.setModel(nullptr);
         juce::PopupMenu::dismissAllActiveMenus();
+    }
+
+    void visibilityChanged() override
+    {
+        if (!isVisible() && cb_.onStopAudition)
+            cb_.onStopAudition();
     }
 
     void setTheme(const ToolbarTheme &t)

@@ -43,6 +43,7 @@ public:
     void stepPatch(int d);                       /* PREV, NEXT: the next patch, across the banks and round */
     void setPanelColour(int c);                  /* the face's colour (its place in panelcolour::NAMES), not saved */
     void setKeyboardDeckVisible(bool visible);
+    void cancelPerformanceDrag();
     bool isKeyboardDeckVisible() const noexcept { return keyboardDeckVisible_; }
     int visiblePanelHeight() const noexcept { return keyboardDeckVisible_ ? H : 714; }
     int bank = 0;                                /* the patch keys' bank (eight a bank) */

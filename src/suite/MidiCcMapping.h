@@ -33,6 +33,8 @@ public:
         bool locked = false;
     };
 
+    using OverrideClearedHook = void (*)(void *ctx, const juce::RangedAudioParameter *param) noexcept;
+
     explicit MidiCcMapping(juce::AudioProcessorValueTreeState &state) : processor_(state.processor)
     {
         for (auto *parameter : processor_.getParameters()) {
@@ -42,11 +44,17 @@ public:
             auto *raw = state.getRawParameterValue(ranged->paramID);
             if (raw == nullptr)
                 continue;
-            auto entry = std::make_unique<Entry>(*ranged, *raw);
+            auto entry = std::make_unique<Entry>(*this, *ranged, *raw);
             byId_.emplace(ranged->paramID, entry.get());
             byRaw_.emplace(raw, entry.get());
             entries_.push_back(std::move(entry));
         }
+    }
+
+    void setOverrideClearedHook(OverrideClearedHook fn, void *ctx) noexcept
+    {
+        overrideClearedCtx_ = ctx;
+        overrideClearedHook_ = fn;
     }
 
     float valueFor(const std::atomic<float> *raw) const noexcept
@@ -203,8 +211,11 @@ public:
 
     void clearOverride(juce::StringRef id) noexcept
     {
-        if (auto *entry = find(id))
-            entry->clearOverride();
+        if (auto *entry = find(id)) {
+            if (entry->clearOverride())
+                revision_.fetch_add(1, std::memory_order_relaxed);
+            notifyOverrideCleared(&entry->parameter);
+        }
     }
 
     void clearPerformance() noexcept
@@ -212,6 +223,7 @@ public:
         for (const auto &entry : entries_)
             entry->clearOverride();
         revision_.fetch_add(1, std::memory_order_relaxed);
+        notifyOverrideCleared(nullptr);
     }
 
     bool isLocked(juce::StringRef id) const noexcept
@@ -572,6 +584,58 @@ public:
         return true;
     }
 
+    template <typename FmtFn>
+    static int parseFormattedIntParam(int lo, int hi, int def, FmtFn fmt, const juce::String &rawText)
+    {
+        const auto txt = rawText.trim();
+        if (txt.isEmpty())
+            return def;
+        const auto stripPlus = [](const juce::String &s) {
+            const auto t = s.trim();
+            return t.startsWithChar('+') ? t.substring(1).trim() : t;
+        };
+        const auto want = stripPlus(txt);
+        if (hi - lo <= 1024) {
+            int first = lo - 1;
+            int last = lo - 1;
+            for (int v = lo; v <= hi; ++v) {
+                const auto f = fmt(v).trim();
+                if (!f.equalsIgnoreCase(txt) && !stripPlus(f).equalsIgnoreCase(want))
+                    continue;
+                if (v == def)
+                    return def;
+                if (first < lo)
+                    first = v;
+                last = v;
+            }
+            if (first >= lo)
+                return (first + last) / 2;
+        }
+        double num = 0.0;
+        if (!parseLeadingNumber(txt, num))
+            return def;
+        double exactNum = 0.0;
+        if (hi - lo <= 1024 && parseCompleteNumber(txt, exactNum)) {
+            int bestV = def;
+            double bestDiff = std::numeric_limits<double>::infinity();
+            bool anyNumeric = false;
+            for (int v = lo; v <= hi; ++v) {
+                double fn = 0.0;
+                if (!parseLeadingNumber(fmt(v), fn))
+                    continue;
+                anyNumeric = true;
+                const double diff = std::fabs(fn - exactNum);
+                if (diff < bestDiff) {
+                    bestDiff = diff;
+                    bestV = v;
+                }
+            }
+            if (anyNumeric)
+                return bestV;
+        }
+        return juce::jlimit(lo, hi, static_cast<int>(std::lround(num)));
+    }
+
     static bool parseNormalizedText(const juce::RangedAudioParameter &parameter, const juce::String &rawText, float &outNorm)
     {
         const auto txt = rawText.trim();
@@ -803,25 +867,35 @@ private:
 public:
     struct Entry final : juce::AudioProcessorParameter::Listener
     {
-        Entry(juce::RangedAudioParameter &param, const std::atomic<float> &host)
-            : parameter(param), raw(host)
+        Entry(MidiCcMapping &ownerRef, juce::RangedAudioParameter &param, const std::atomic<float> &host)
+            : owner(ownerRef), parameter(param), raw(host)
         {
             parameter.addListener(this);
         }
         ~Entry() override { parameter.removeListener(this); }
 
-        void parameterValueChanged(int, float) override { clearOverride(); }
+        void parameterValueChanged(int, float) override
+        {
+            if (clearOverride())
+                owner.revision_.fetch_add(1, std::memory_order_relaxed);
+        }
         void parameterGestureChanged(int, bool starting) override
         {
-            if (starting)
-                clearOverride();
+            if (!starting)
+                return;
+            if (clearOverride())
+                owner.revision_.fetch_add(1, std::memory_order_relaxed);
+            owner.notifyOverrideCleared(&parameter);
         }
 
-        void clearOverride() noexcept
+        bool clearOverride() noexcept
         {
             auto previous = binding.load(std::memory_order_relaxed);
-            while (std::isfinite(previous.value)
-                   && !binding.compare_exchange_weak(previous, {previous.cc, kUnsetValue}, std::memory_order_relaxed)) {}
+            while (std::isfinite(previous.value)) {
+                if (binding.compare_exchange_weak(previous, {previous.cc, kUnsetValue}, std::memory_order_relaxed))
+                    return true;
+            }
+            return false;
         }
 
         float effectiveValue() const noexcept
@@ -830,6 +904,7 @@ public:
             return std::isfinite(value) ? value : raw.load(std::memory_order_relaxed);
         }
 
+        MidiCcMapping &owner;
         juce::RangedAudioParameter &parameter;
         const std::atomic<float> &raw;
         std::atomic<Binding> binding{Binding{}};
@@ -838,10 +913,17 @@ public:
     };
 
 private:
+    void notifyOverrideCleared(const juce::RangedAudioParameter *param) noexcept
+    {
+        if (overrideClearedHook_ != nullptr)
+            overrideClearedHook_(overrideClearedCtx_, param);
+    }
 
     void setNormalizedParam(Entry &entry, float norm01)
     {
-        entry.clearOverride();
+        if (entry.clearOverride())
+            revision_.fetch_add(1, std::memory_order_relaxed);
+        notifyOverrideCleared(&entry.parameter);
         entry.parameter.beginChangeGesture();
         entry.parameter.setValueNotifyingHost(std::clamp(norm01, 0.0f, 1.0f));
         entry.parameter.endChangeGesture();
@@ -854,6 +936,8 @@ private:
     }
 
     juce::AudioProcessor &processor_;
+    void *overrideClearedCtx_ = nullptr;
+    OverrideClearedHook overrideClearedHook_ = nullptr;
     std::atomic<std::uint32_t> revision_{0};
     std::atomic<int> learnIndex_{-1};
     float copiedNorm_ = 0.0f;

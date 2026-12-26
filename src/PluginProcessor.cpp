@@ -31,13 +31,18 @@ juce::String nameOf(const juce::File &f, const juce::File &root)
 std::unique_ptr<juce::AudioParameterInt> makeIntParam(int p)
 {
     const ParamDef &d = PARAMS[p];
+    auto fmt = [p](int v) {
+        char t[32];
+        paramText(p, v, t, sizeof t);
+        return juce::String(t);
+    };
     return std::make_unique<juce::AudioParameterInt>(
         juce::ParameterID{d.id, 1}, d.name, d.lo, d.hi, d.def,
-        juce::AudioParameterIntAttributes().withStringFromValueFunction([p](int v, int) {
-            char t[32];
-            paramText(p, v, t, sizeof t);
-            return juce::String(t);
-        }));
+        juce::AudioParameterIntAttributes()
+            .withStringFromValueFunction([fmt](int v, int) { return fmt(v); })
+            .withValueFromStringFunction([lo = d.lo, hi = d.hi, def = d.def, fmt](const juce::String &s) {
+                return MidiCcMapping::parseFormattedIntParam(lo, hi, def, fmt, s);
+            }));
 }
 } // namespace
 
@@ -93,6 +98,11 @@ Am01Processor::Am01Processor()
         ccEntries_[p] = midiCc.findEntry(raw[p]);
     }
     ccVolume_ = midiCc.findEntry("volume");
+    midiCc.setOverrideClearedHook([](void *ctx, const juce::RangedAudioParameter *param) noexcept {
+        auto *self = static_cast<Am01Processor *>(ctx);
+        if (param == nullptr || (self->ccVolume_ != nullptr && param == &self->ccVolume_->parameter))
+            self->ccVolScale_.store(1.0f, std::memory_order_relaxed);
+    }, this);
     (void)suite::StandaloneAudioBridge::instance();
     extendedSettings_.qwertyCaptureEnabled = (wrapperType == wrapperType_Standalone);
     extendedSettings_.rt.vintageDrift = 0.5f; // maps 0.5 -> 1.0x calibrated hardware drift
@@ -388,7 +398,7 @@ void Am01Processor::refreshPatchBanks()
     std::vector<suite::BankRecord> banks;
     suite::BankRecord factoryBank;
     factoryBank.id = "factory";
-    factoryBank.name = "SH-01A Factory (64)";
+    factoryBank.name = "SH-01A Factory";
     factoryBank.kind = suite::BankKind::Factory;
     factoryBank.readOnly = true;
     factoryBank.originalIndex = 0;
@@ -714,6 +724,7 @@ bool Am01Processor::pastePatchClipboard()
 }
 
 void Am01Processor::triggerAutoAudition() { command(C_AUDITION, 48); }
+void Am01Processor::stopAutoAudition() { command(C_STOP_AUDITION); }
 
 juce::MemoryBlock Am01Processor::capturePatchSnapshot()
 {
@@ -1195,6 +1206,8 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
             break;
         case C_PANIC:
             engine.panic();
+            engine.bend(0.0f);
+            pitchBendNow.store(0.0f, std::memory_order_relaxed);
             postFx_.reset();
             safetyLimiter_.reset();
             keyboardState.reset();
@@ -1204,8 +1217,17 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
             auditionSamplesLeft_ = 0;
             break;
         case C_AUDITION:
-            engine.noteOn(cmd.v > 0 ? cmd.v : 48, 0.85f, 1);
+            if (auditionSamplesLeft_ > 0)
+                engine.noteOff(auditionNote_, 1);
+            auditionNote_ = cmd.v > 0 ? cmd.v : 48;
+            engine.noteOn(auditionNote_, 0.85f, 1);
             auditionSamplesLeft_ = std::max(1, (int)(preparedRate_ * 0.35));
+            break;
+        case C_STOP_AUDITION:
+            if (auditionSamplesLeft_ > 0) {
+                engine.noteOff(auditionNote_, 1);
+                auditionSamplesLeft_ = 0;
+            }
             break;
         default: break;
         }
@@ -1215,7 +1237,7 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
         auditionSamplesLeft_ -= n;
         if (auditionSamplesLeft_ <= 0) {
             auditionSamplesLeft_ = 0;
-            engine.noteOff(48, 1);
+            engine.noteOff(auditionNote_, 1);
         }
     }
 
@@ -1282,7 +1304,7 @@ void Am01Processor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuf
 
     // Panel volume + CC 7 / CC 11 + Safety Limiter + Master Trim
     const float vol = MidiCcMapping::valueForEntry(ccVolume_);
-    const float gain = vol * vol * 2.0f * ccVolScale_ * ccExprScale_;
+    const float gain = vol * vol * 2.0f * ccVolScale_.load(std::memory_order_relaxed) * ccExprScale_;
     smoothGain(L, R, n, masterGain_, gain);
 
     const auto limMode = audioRt_.zeroLatencyMode

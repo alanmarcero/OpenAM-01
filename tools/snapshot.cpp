@@ -33,7 +33,15 @@ int main(int argc, char **argv)
     juce::String out = argc > 1 ? argv[1] : "shot.png";
     float scale = argc > 2 ? (float)std::atof(argv[2]) : 1.0f;
     int prog = argc > 3 ? std::atoi(argv[3]) : 0;
-    const bool lit = argc > 4 && juce::String(argv[4]) == "lit";
+    const juce::StringArray words(argv + std::min(argc, 4), std::max(0, argc - 4));
+    const bool lit = words.contains("lit", true);
+    const bool shotOnly = words.contains("shot", true);
+    const bool showBrowser = words.contains("browser", true);
+    const bool showSettings = words.contains("settings", true);
+    juce::String colourWord = "GREY";
+    for (const auto &w : words)
+        if (panelcolour::NAMES.contains(w, true))
+            colourWord = w.toUpperCase();
     Am01Processor proc;
     proc.setCurrentProgram(prog);
     proc.uiScale = 1.0f;
@@ -45,6 +53,7 @@ int main(int argc, char **argv)
         proc.processBlock(buf, m);
         return buf.getMagnitude(0, 512);
     };
+    if (!shotOnly) {
     {
         float peak = 0.0f;
         for (int b = 0; b < 200; b++) {
@@ -539,11 +548,13 @@ int main(int argc, char **argv)
         std::snprintf(what, sizeof what, "a note-off and pedal up sent during a host bypass end the notes (peak %.2g)", peak);
         check(peak < 1e-4f && proc.voicesNow.load() == 0, what);
     }
+    } // !shotOnly
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
     if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get()))
         ed->setSize((int)std::lround(Am01Panel::W * scale), amEd->totalHeightForScale(scale));
-    else
+    if (dynamic_cast<Am01Editor *>(ed.get()) == nullptr)
         ed->setSize((int)std::lround(Am01Panel::W * scale), (int)std::lround(Am01Panel::H * scale));
+    if (!shotOnly) {
     std::function<juce::TextButton *(juce::Component &, const juce::String &)> findButton =
         [&](juce::Component &c, const juce::String &text) -> juce::TextButton * {
         auto *b = dynamic_cast<juce::TextButton *>(&c);
@@ -675,19 +686,22 @@ int main(int argc, char **argv)
                   && force2x == autoEco && force4x == autoHigh,
               "Realtime Quality defaults to Auto (Panel Quality), migrates v1, and forces 1x/2x/4x overrides");
     }
+    } // !shotOnly
     if (auto *panel = dynamic_cast<Am01Panel *>(ed->getChildComponent(0))) {
-        panel->setPanelColour(juce::jmax(0, panelcolour::NAMES.indexOf(argc > 5 ? argv[5] : "GREY", true)));
-        const int last = proc.programCount() - 1;
-        proc.setCurrentProgram(0);
-        panel->stepPatch(-1);
-        check(proc.getCurrentProgram() == last, "PREV from 1-1 goes round to the last patch");
-        panel->stepPatch(1);
-        check(proc.getCurrentProgram() == 0, "NEXT from the last patch comes back to 1-1");
-        for (int i = 0; i < 8; i++)
+        panel->setPanelColour(juce::jmax(0, panelcolour::NAMES.indexOf(colourWord, true)));
+        if (!shotOnly) {
+            const int last = proc.programCount() - 1;
+            proc.setCurrentProgram(0);
+            panel->stepPatch(-1);
+            check(proc.getCurrentProgram() == last, "PREV from 1-1 goes round to the last patch");
             panel->stepPatch(1);
-        check(proc.getProgramName(proc.getCurrentProgram()) == "2-1" && panel->bank == 1, "NEXT goes on into the next bank");
-        proc.setCurrentProgram(prog);
-        panel->bank = prog / 8;
+            check(proc.getCurrentProgram() == 0, "NEXT from the last patch comes back to 1-1");
+            for (int i = 0; i < 8; i++)
+                panel->stepPatch(1);
+            check(proc.getProgramName(proc.getCurrentProgram()) == "2-1" && panel->bank == 1, "NEXT goes on into the next bank");
+            proc.setCurrentProgram(prog);
+            panel->bank = prog / 8;
+        }
         if (lit) {
             /* cache the slow background first: a touched control leaves the LCD soon */
             ed->createComponentSnapshot(ed->getLocalBounds());
@@ -723,8 +737,21 @@ int main(int argc, char **argv)
     // calls that timer once, through a C-style cast because the Timer base is private. The CPU readout starts at 0 %:
     // the tests above leave a load that changes from run to run.
     proc.cpuPercent.store(0.0f);
-    if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get()))
+    if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get())) {
+        if (showBrowser)
+            amEd->toggleBrowser();
+        if (showSettings) {
+            amEd->toggleSettings();
+            if (words.contains("interface", true)) {
+                for (auto *c : amEd->getChildren())
+                    if (auto *dlg = dynamic_cast<suite::ExtendedSettingsDialog *>(c))
+                        for (auto *dc : dlg->getChildren())
+                            if (auto *tabs = dynamic_cast<juce::TabbedComponent *>(dc))
+                                tabs->setCurrentTabIndex(3, false);
+            }
+        }
         ((juce::Timer *)amEd)->timerCallback();
+    }
     auto img = ed->createComponentSnapshot(ed->getLocalBounds());
     juce::File f = juce::File::getCurrentWorkingDirectory().getChildFile(out);
     f.deleteFile();
@@ -733,6 +760,7 @@ int main(int argc, char **argv)
         juce::PNGImageFormat().writeImageToStream(img, os);
     }
     std::printf("wrote %s (%d x %d)\n", f.getFullPathName().toRawUTF8(), img.getWidth(), img.getHeight());
+    if (!shotOnly) {
     if (auto *panel = dynamic_cast<Am01Panel *>(ed->getChildComponent(0)))
         for (auto *c : ed->getChildren())
             if (dynamic_cast<suite::SuiteToolbar *>(c) != nullptr)
@@ -944,8 +972,101 @@ int main(int argc, char **argv)
                 check(stayedOpen && !browser->isVisible(),
                       "PatchBrowserComponent buttons ignore right-click and Alt-click (with drag) and respond to left-click");
             }
+
+            // Wave 2: off-bounds keybed drag releases note immediately, secondary right-click mouseUp preserves held
+            // left-click note & pitch bend, hiding keyboard mid-drag resets pitch bend & held note, locked controls ignore direct drag.
+            if (auto *panel = dynamic_cast<Am01Panel *>(amEd->getChildComponent(0))) {
+                auto *pw = panel->findChildWithID("wheel:pitch");
+                auto *kb = panel->findChildWithID("keyboard:sh01");
+                auto *vcf = panel->findChildWithID("vcf_freq");
+                if (pw != nullptr && kb != nullptr && vcf != nullptr) {
+                    const auto t = juce::Time::getCurrentTime();
+                    const juce::ModifierKeys rightMods(juce::ModifierKeys::rightButtonModifier);
+                    const juce::Point<float> keyPt((float)kb->getWidth() * 0.42f, (float)kb->getHeight() * 0.82f);
+                    kb->mouseDown(juce::MouseEvent(src, keyPt, left, 0.0f, 0, 0, 0, 0, kb, kb, t, keyPt, t, 1, false));
+                    int heldNote = -1;
+                    for (int n = 36; n <= 84; ++n)
+                        if (proc.keyboardState.isNoteOn(1, n))
+                            heldNote = n;
+                    kb->mouseDown(juce::MouseEvent(src, keyPt, rightMods, 0.0f, 0, 0, 0, 0, kb, kb, t, keyPt, t, 1, false));
+                    kb->mouseUp(juce::MouseEvent(src, keyPt, rightMods, 0.0f, 0, 0, 0, 0, kb, kb, t, keyPt, t, 1, false));
+                    const bool rightUpKeptNote = heldNote >= 0 && proc.keyboardState.isNoteOn(1, heldNote);
+                    kb->mouseDrag(juce::MouseEvent(src, {-20.0f, -20.0f}, left, 0.0f, 0, 0, 0, 0, kb, kb, t, keyPt, t, 1, true));
+                    const bool offBoundsReleased = heldNote >= 0 && !proc.keyboardState.isNoteOn(1, heldNote);
+                    kb->mouseUp(juce::MouseEvent(src, {-20.0f, -20.0f}, left, 0.0f, 0, 0, 0, 0, kb, kb, t, keyPt, t, 1, false));
+
+                    const auto pwMid = pw->getLocalBounds().getCentre().toFloat();
+                    pw->mouseDown(juce::MouseEvent(src, pwMid, left, 0.0f, 0, 0, 0, 0, pw, pw, t, pwMid, t, 1, false));
+                    pw->mouseDrag(juce::MouseEvent(src, pwMid.translated(0.0f, -55.0f), left, 0.0f, 0, 0, 0, 0, pw, pw, t, pwMid, t, 1, true));
+                    pw->mouseUp(juce::MouseEvent(src, pwMid.translated(0.0f, -55.0f), rightMods, 0.0f, 0, 0, 0, 0, pw, pw, t, pwMid, t, 1, false));
+                    const bool rightUpKeptBend = proc.pitchBendNow.load() > 0.25f;
+                    panel->setKeyboardDeckVisible(false);
+                    const bool hideSnappedBend = std::abs(proc.pitchBendNow.load()) < 0.01f;
+                    panel->setKeyboardDeckVisible(true);
+
+                    const int lockedCut = proc.value(am::P_VCF_FREQ);
+                    proc.midiCc.setLocked("vcf_freq", true);
+                    const auto vcfMid = vcf->getLocalBounds().getCentre().toFloat();
+                    vcf->mouseDown(juce::MouseEvent(src, vcfMid, left, 0.0f, 0, 0, 0, 0, vcf, vcf, t, vcfMid, t, 1, false));
+                    vcf->mouseDrag(juce::MouseEvent(src, vcfMid.translated(0.0f, -70.0f), left, 0.0f, 0, 0, 0, 0, vcf, vcf, t, vcfMid, t, 1, true));
+                    vcf->mouseDrag(juce::MouseEvent(src, vcfMid.translated(0.0f, 70.0f), left, 0.0f, 0, 0, 0, 0, vcf, vcf, t, vcfMid, t, 1, true));
+                    vcf->mouseUp(juce::MouseEvent(src, vcfMid, left, 0.0f, 0, 0, 0, 0, vcf, vcf, t, vcfMid, t, 1, false));
+                    const bool lockHeld = proc.value(am::P_VCF_FREQ) == lockedCut;
+                    proc.midiCc.setLocked("vcf_freq", false);
+
+                    check(rightUpKeptNote && offBoundsReleased && rightUpKeptBend && hideSnappedBend && lockHeld,
+                          "Keybed off-bounds drag releases note, secondary right-click mouseUp preserves drag, hiding keyboard resets bend, and locked fader ignores drag");
+                }
+            }
+            const bool blockedInOverlay = [&] {
+                amEd->toggleBrowser();
+                const bool handled = amEd->keyPressed(juce::KeyPress('z', juce::ModifierKeys::commandModifier, 0));
+                amEd->toggleBrowser();
+                return !handled;
+            }();
+            check(blockedInOverlay, "Cmd+Z shortcut does not mutate synth undo stack while Patch Browser overlay is open");
+            proc.refreshPatchBanks();
+            bool noDupCountInName = true;
+            for (const auto &b : proc.patchManager().banks())
+                if (b.name.endsWith(")"))
+                    noDupCountInName = false;
+            check(noDupCountInName, "Factory bank name omits redundant count suffix so PatchBrowserComponent never renders (64) (64)");
+
+            // Reset to Default clears active MIDI CC override even when host parameter already equals getDefaultValue().
+            if (auto *vcfParam = proc.apvts.getParameter("vcf_freq")) {
+                vcfParam->setValueNotifyingHost(vcfParam->getDefaultValue());
+                proc.midiCc.assignCc("vcf_freq", 74);
+                juce::MidiBuffer ccBuf;
+                ccBuf.addEvent(juce::MidiMessage::controllerEvent(1, 74, 0), 0);
+                block(ccBuf);
+                const bool ccOverrodeAtDefault = (proc.value(am::P_VCF_FREQ) == 0)
+                                              && std::abs(vcfParam->getValue() - vcfParam->getDefaultValue()) < 1e-5f;
+                proc.midiCc.resetParamToDefault("vcf_freq");
+                block({});
+                const bool resetClearedOverride = (proc.value(am::P_VCF_FREQ) == am::PARAMS[am::P_VCF_FREQ].def);
+                proc.midiCc.assignCc("vcf_freq", -1);
+                check(ccOverrodeAtDefault && resetClearedOverride,
+                      "Reset to Default clears active MIDI CC override even when host parameter already equals default");
+            }
+
+            // All-parameter getText -> getValueForText round-trip across min, default, mid, and max.
+            int badRoundTrip = 0;
+            for (auto *ap : proc.getParameters()) {
+                auto *rp = dynamic_cast<juce::RangedAudioParameter *>(ap);
+                if (rp == nullptr)
+                    continue;
+                for (const float norm : {0.0f, rp->getDefaultValue(), 0.5f, 1.0f}) {
+                    const auto txt = rp->getText(norm, 64);
+                    const float parsed = rp->getValueForText(txt);
+                    if (!std::isfinite(parsed) || rp->getText(juce::jlimit(0.0f, 1.0f, parsed), 64) != txt)
+                        ++badRoundTrip;
+                }
+            }
+            check(badRoundTrip == 0, "Every parameter round-trips getText(norm) through getValueForText()");
+            proc.setCurrentProgram(prog);
         }
     }
+    } // !shotOnly
     ed.reset();
     if (sizeSaved)
         sizeFile.replaceWithText(savedSize);

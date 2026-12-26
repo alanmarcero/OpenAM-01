@@ -57,7 +57,7 @@ public:
     int value(int p) const;
     void setValue(int p, int v);
 
-    enum Cmd { C_LOAD, C_REST, C_LEGATO, C_KEY_TRANSPOSE, C_PANIC, C_AUDITION };
+    enum Cmd { C_LOAD, C_REST, C_LEGATO, C_KEY_TRANSPOSE, C_PANIC, C_AUDITION, C_STOP_AUDITION };
     void command(Cmd c, int v = 0);
 
     std::atomic<int> voicesNow{0}, seqStepNow{-1}, seqLengthNow{0}, keyTransNow{0};
@@ -103,6 +103,7 @@ public:
     void copyPatchClipboard();
     bool pastePatchClipboard();
     void triggerAutoAudition();
+    void stopAutoAudition();
     bool loadScalaFiles(const juce::File &scl, const juce::File &kbm = {});
     bool loadTunFile(const juce::File &tun);
     void resetMicrotuning();
@@ -148,7 +149,7 @@ private:
     bool hasPublishedSeq_ = false;
     int program = 0;
     am::Glide masterGain_;
-    float ccVolScale_ = 1.0f;
+    std::atomic<float> ccVolScale_{1.0f};
     float ccExprScale_ = 1.0f;
     double preparedRate_ = 48000.0;
     int lastMidiFilter_ = 0;
@@ -175,6 +176,7 @@ private:
     int16_t pcStaleHpf = -32768;
     int bankMsb = 0, bankLsb = 0;
     int auditionSamplesLeft_ = 0;
+    int auditionNote_ = 48;
     bool bypassed_ = false;
 
     struct Command {
