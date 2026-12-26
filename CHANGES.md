@@ -3,6 +3,11 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.7.7
+- Direct value entry pre-fills the formatted display string and parses unitless dB, percentage, note and bipolar values accurately (`0` on Volume sets `0.0 dB`).
+- Popup menus anchor to their target controls, right-click and Alt-click no longer trigger toolbar or browser buttons, and resetting to default clears active MIDI CC overrides.
+- Removed duplicate `(64)` patch count suffixes in the Patch Browser, wired live tooltip toggling and on-screen keyboard toggle, and added tempo meta events to Drag MIDI exports.
+
 ## 0.7.6
 - Extended Settings Realtime Quality and Offline Render Quality offer Auto (Panel Quality) alongside 1x, 2x and 4x overrides, defaulting to Auto and migrating saved version 1 sessions so the panel QUALITY switch stays live while 2x Standard forces 2x oversampling.
 
