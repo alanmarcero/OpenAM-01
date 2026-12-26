@@ -94,6 +94,7 @@ public:
         q->beginChangeGesture();
         setInt(q, juce::jlimit(PARAMS[p].lo, PARAMS[p].hi, cur + d * (e.mods.isShiftDown() ? 1 : 4)));
         q->endChangeGesture();
+        panel.proc.recordUndoCheckpoint(q->getName(32));
         panel.touch(p);
     }
     void mouseDoubleClick(const juce::MouseEvent &e) override
@@ -103,6 +104,7 @@ public:
         q->beginChangeGesture();
         q->setValueNotifyingHost(q->getDefaultValue());
         q->endChangeGesture();
+        panel.proc.recordUndoCheckpoint(q->getName(32));
     }
 
 private:
@@ -220,6 +222,7 @@ public:
         else
             q->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, q->convertTo0to1(cur) + (float)d * 0.01f));
         q->endChangeGesture();
+        panel.proc.recordUndoCheckpoint(q->getName(32));
         if (p >= 0)
             panel.touch(p);
     }
@@ -230,6 +233,7 @@ public:
         q->beginChangeGesture();
         q->setValueNotifyingHost(q->getDefaultValue());
         q->endChangeGesture();
+        panel.proc.recordUndoCheckpoint(q->getName(32));
     }
 
 private:
@@ -243,6 +247,7 @@ private:
         q->beginChangeGesture();
         setInt(q, juce::jlimit(PARAMS[p].lo, PARAMS[p].hi, cur + n));
         q->endChangeGesture();
+        panel.proc.recordUndoCheckpoint(q->getName(32));
         panel.touch(p);
         poll();
     }
@@ -1009,6 +1014,7 @@ Panel::Am01Panel(Am01Processor &p) : proc(p)
     bank = juce::jmax(0, proc.getCurrentProgram()) / 8;
     setPanelColour(panelcolour::saved("OpenAM-01"));
     build();
+    timerCallback();
     startTimerHz(30);
 }
 Panel::~Am01Panel()
@@ -1198,12 +1204,12 @@ void Panel::writeDialog()
     juce::Component::SafePointer<Panel> self(this);
     dialog = w;
     pdlg::showInside(*this, w);
-    w->enterModalState(true, juce::ModalCallbackFunction::create([self, w](int r) {
+    w->enterModalState(true, juce::ModalCallbackFunction::create([self, safeW = juce::Component::SafePointer<juce::AlertWindow>(w)](int r) {
                            if (self && pfio::handle(r, *self, Am01Processor::patchFolder(), ".PRM", "patch",
                                                     [self] { if (self) { self->proc.rescanUser(); self->repaint(); } }, true))
                                return;
-                           if (self && r == 1) {
-                               int k = pdlg::checked(self->proc.writeProgram(w->getTextEditorContents("name")), *self);
+                           if (self && safeW != nullptr && r == 1) {
+                               int k = pdlg::checked(self->proc.writeProgram(safeW->getTextEditorContents("name")), *self);
                                if (k >= 0) {
                                    self->bank = k / 8;
                                    self->message("WRITTEN");
@@ -1812,7 +1818,6 @@ Am01Editor::Am01Editor(Am01Processor &p) : AudioProcessorEditor(&p), proc(p), pa
     toolbar_ = std::make_unique<suite::SuiteToolbar>(std::move(tcb), true, true, true);
     addAndMakeVisible(*toolbar_);
     addAndMakeVisible(hoverBar_);
-    addChildComponent(tooltips);
 
     setWantsKeyboardFocus(proc.extendedSettings().qwertyCaptureEnabled);
     panel.setKeyboardDeckVisible(proc.extendedSettings().keyboardVisible);
@@ -1843,6 +1848,7 @@ Am01Editor::Am01Editor(Am01Processor &p) : AudioProcessorEditor(&p), proc(p), pa
 Am01Editor::~Am01Editor()
 {
     stopTimer();
+    fileChooser_.reset();
 }
 
 int Am01Editor::totalHeightForScale(float scale) const noexcept
@@ -1923,7 +1929,7 @@ void Am01Editor::syncThemeAndChrome()
         browser_->setTheme(theme);
     if (settings_ != nullptr)
         settings_->setTheme(theme);
-    tooltips.setMillisecondsBeforeTipAppears(proc.extendedSettings().tooltipsEnabled ? 650 : 999999);
+    tooltips.setEnabledState(proc.extendedSettings().tooltipsEnabled);
 }
 
 void Am01Editor::timerCallback()
@@ -2048,24 +2054,30 @@ void Am01Editor::toggleBrowser()
             fileChooser_ = std::make_unique<juce::FileChooser>("Import OpenAM-01 Patch / Pack", juce::File(), "*.PRM;*.prm;*.fxp;*.zip");
             fileChooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
                                       | juce::FileBrowserComponent::canSelectMultipleItems,
-                [this](const juce::FileChooser &fc) {
-                    for (const auto &f : fc.getResults()) proc.importPatchFile(f);
-                    if (browser_ != nullptr) browser_->reload();
+                [safe = juce::Component::SafePointer<Am01Editor>(this)](const juce::FileChooser &fc) {
+                    if (safe == nullptr)
+                        return;
+                    for (const auto &f : fc.getResults()) safe->proc.importPatchFile(f);
+                    if (safe->browser_ != nullptr) safe->browser_->reload();
                 });
         };
         cb.onExportSyx = [this] {
             fileChooser_ = std::make_unique<juce::FileChooser>("Export OpenAM-01 .PRM", juce::File(), "*.PRM");
             fileChooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-                [this](const juce::FileChooser &fc) {
-                    if (fc.getResult() != juce::File()) proc.exportCurrentPatchPrm(fc.getResult());
+                [safe = juce::Component::SafePointer<Am01Editor>(this)](const juce::FileChooser &fc) {
+                    if (safe == nullptr)
+                        return;
+                    if (fc.getResult() != juce::File()) safe->proc.exportCurrentPatchPrm(fc.getResult());
                 });
         };
         cb.exportSyxLabel = "Exp .PRM";
         cb.onExportZip = [this] {
             fileChooser_ = std::make_unique<juce::FileChooser>("Export OpenAM-01 Pack (.zip)", juce::File(), "*.zip");
             fileChooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-                [this](const juce::FileChooser &fc) {
-                    if (fc.getResult() != juce::File()) proc.exportPatchPackZip(fc.getResult());
+                [safe = juce::Component::SafePointer<Am01Editor>(this)](const juce::FileChooser &fc) {
+                    if (safe == nullptr)
+                        return;
+                    if (fc.getResult() != juce::File()) safe->proc.exportPatchPackZip(fc.getResult());
                 });
         };
         cb.onCreateUserBank = [this](const juce::String &n) { proc.createUserBank(n); if (browser_) browser_->reload(); };
@@ -2094,15 +2106,27 @@ void Am01Editor::toggleSettings()
 {
     if (browser_ != nullptr)
         browser_->setVisible(false);
-    if (settings_ == nullptr) {
+    const bool show = settings_ == nullptr || !settings_->isVisible();
+    if (show) {
         suite::HardwareRomInfo hw;
         hw.isHardwareEmulator = false;
         suite::ExtendedSettingsDialog::Callbacks cb;
         cb.onSettingsChanged = [this](const suite::ExtendedSettings &s) {
+            const bool kbChanged = (s.keyboardVisible != panel.isKeyboardDeckVisible());
             proc.applyExtendedSettings(s);
             setWantsKeyboardFocus(s.qwertyCaptureEnabled);
             hoverBar_.setVisible(s.hoverBarEnabled);
             syncThemeAndChrome();
+            if (kbChanged) {
+                panel.setKeyboardDeckVisible(s.keyboardVisible);
+                const int chromeH = kTopBarH + (hoverBar_.isVisible() ? kBottomBarH : 0);
+                const double W = Am01Panel::W;
+                const double H = (double)panel.visiblePanelHeight();
+                setResizeLimits((int)(W * 0.4), (int)(H * 0.4) + chromeH, (int)(W * 2.0), (int)(H * 2.0) + chromeH);
+                const float curScale = std::clamp(proc.uiScale.load(), 0.4f, 2.0f);
+                setSize((int)std::lround(W * (double)curScale), totalHeightForScale(curScale));
+                return;
+            }
             resized();
         };
         cb.onSaveDefaults = [this] { proc.extendedSettings().saveDefaults("OpenAM-01"); };
@@ -2131,7 +2155,6 @@ void Am01Editor::toggleSettings()
         addChildComponent(*settings_);
         syncThemeAndChrome();
     }
-    const bool show = !settings_->isVisible();
     settings_->setVisible(show);
     if (show)
         settings_->toFront(true);

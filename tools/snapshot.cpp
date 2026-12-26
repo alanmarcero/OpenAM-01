@@ -864,6 +864,87 @@ int main(int argc, char **argv)
                 check(kbPeak > 0.01f, "clicking the 32-key keyboard sounds audio through processBlock");
             }
         }
+        {
+            proc.setCurrentProgram(5);
+            std::unique_ptr<juce::AudioProcessorEditor> freshEd(proc.createEditor());
+            auto *freshPanel = dynamic_cast<Am01Panel *>(freshEd->getChildComponent(0));
+            check(freshPanel != nullptr && freshPanel->lcdLine(0).containsIgnoreCase(proc.programName()),
+                  "Frame-0 panel constructor syncs active program on LCD before first timer tick");
+            proc.setCurrentProgram(prog);
+        }
+        {
+            auto *volP = proc.apvts.getParameter("volume");
+            check(volP != nullptr
+                      && proc.midiCc.setParamFromText("volume", "0")
+                      && volP->getCurrentValueAsText() == "0.0 dB"
+                      && proc.midiCc.setParamFromText("volume", "-6 dB")
+                      && volP->getCurrentValueAsText() == "-6.0 dB"
+                      && proc.midiCc.setParamFromText("tune", "-12")
+                      && proc.value(am::P_TUNE) == -12,
+                  "Direct numeric entry parses formatted dB and bipolar cents instead of raw 0..1");
+            if (volP != nullptr)
+                volP->setValueNotifyingHost(volP->getDefaultValue());
+            proc.setValue(am::P_TUNE, 0);
+            juce::PopupMenu valMenu;
+            std::vector<float> quickVals;
+            proc.midiCc.addValueMenuItems(valMenu, "volume", quickVals);
+            bool hasZeroDb = false;
+            for (float nrm : quickVals)
+                if (volP != nullptr && volP->getText(nrm, 32) == "0.0 dB")
+                    hasZeroDb = true;
+            check(hasZeroDb, "Volume quick-value menu includes 0.0 dB unity preset");
+        }
+        if (auto *amEd = dynamic_cast<Am01Editor *>(ed.get())) {
+            juce::TooltipWindow *tw = nullptr;
+            suite::SuiteToolbar *tb = nullptr;
+            for (auto *c : amEd->getChildren()) {
+                if (auto *t = dynamic_cast<juce::TooltipWindow *>(c)) tw = t;
+                if (auto *bar = dynamic_cast<suite::SuiteToolbar *>(c)) tb = bar;
+            }
+            juce::Component *prevBtn = tb != nullptr ? tb->getChildComponent(0) : nullptr;
+            auto es = proc.extendedSettings();
+            es.tooltipsEnabled = false;
+            proc.applyExtendedSettings(es);
+            amEd->toggleSettings();
+            amEd->toggleSettings();
+            const juce::String tipOff = (tw != nullptr && prevBtn != nullptr) ? tw->getTipFor(*prevBtn) : "missing";
+            es.tooltipsEnabled = true;
+            proc.applyExtendedSettings(es);
+            amEd->toggleSettings();
+            amEd->toggleSettings();
+            const juce::String tipOn = (tw != nullptr && prevBtn != nullptr) ? tw->getTipFor(*prevBtn) : juce::String();
+            check(tipOff.isEmpty() && tipOn.isNotEmpty(),
+                  "Show Tooltips setting genuinely disables and re-enables TooltipWindow");
+
+            amEd->toggleBrowser();
+            suite::PatchBrowserComponent *browser = nullptr;
+            for (auto *c : amEd->getChildren())
+                if (auto *b = dynamic_cast<suite::PatchBrowserComponent *>(c))
+                    browser = b;
+            juce::Component *closeBtn = nullptr;
+            if (browser != nullptr) {
+                for (auto *c : browser->getChildren())
+                    if (auto *b = dynamic_cast<juce::Button *>(c); b != nullptr && b->getButtonText() == "Close")
+                        closeBtn = b;
+            }
+            if (browser != nullptr && closeBtn != nullptr) {
+                const auto t = juce::Time::getCurrentTime();
+                const auto mid = closeBtn->getLocalBounds().getCentre().toFloat();
+                const juce::ModifierKeys rightMods(juce::ModifierKeys::rightButtonModifier);
+                const juce::ModifierKeys altMods(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::altModifier);
+                closeBtn->mouseDown(juce::MouseEvent(src, mid, rightMods, 0.0f, 0, 0, 0, 0, closeBtn, closeBtn, t, mid, t, 1, false));
+                closeBtn->mouseDrag(juce::MouseEvent(src, mid.translated(2.0f, 1.0f), rightMods, 0.0f, 0, 0, 0, 0, closeBtn, closeBtn, t, mid, t, 1, true));
+                closeBtn->mouseUp(juce::MouseEvent(src, mid.translated(2.0f, 1.0f), rightMods, 0.0f, 0, 0, 0, 0, closeBtn, closeBtn, t, mid, t, 1, false));
+                closeBtn->mouseDown(juce::MouseEvent(src, mid, altMods, 0.0f, 0, 0, 0, 0, closeBtn, closeBtn, t, mid, t, 1, false));
+                closeBtn->mouseDrag(juce::MouseEvent(src, mid.translated(1.0f, 2.0f), altMods, 0.0f, 0, 0, 0, 0, closeBtn, closeBtn, t, mid, t, 1, true));
+                closeBtn->mouseUp(juce::MouseEvent(src, mid.translated(1.0f, 2.0f), altMods, 0.0f, 0, 0, 0, 0, closeBtn, closeBtn, t, mid, t, 1, false));
+                const bool stayedOpen = browser->isVisible();
+                closeBtn->mouseDown(juce::MouseEvent(src, mid, left, 0.0f, 0, 0, 0, 0, closeBtn, closeBtn, t, mid, t, 1, false));
+                closeBtn->mouseUp(juce::MouseEvent(src, mid, left, 0.0f, 0, 0, 0, 0, closeBtn, closeBtn, t, mid, t, 1, false));
+                check(stayedOpen && !browser->isVisible(),
+                      "PatchBrowserComponent buttons ignore right-click and Alt-click (with drag) and respond to left-click");
+            }
+        }
     }
     ed.reset();
     if (sizeSaved)

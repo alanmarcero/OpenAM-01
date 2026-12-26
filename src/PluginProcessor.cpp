@@ -63,9 +63,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout Am01Processor::createLayout(
     auto masterGrp = std::make_unique<juce::AudioProcessorParameterGroup>("grp_master", "Master", " | ");
     masterGrp->addChild(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"volume", 1}, "Volume", juce::NormalisableRange<float>(0.0f, 1.0f), 0.7f,
-        juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
-            return v <= 0.0001f ? juce::String("-inf") : juce::String(20.0f * std::log10(v * v * 2.0f), 1) + " dB";
-        })));
+        juce::AudioParameterFloatAttributes()
+            .withStringFromValueFunction([](float v, int) {
+                if (v <= 0.0001f)
+                    return juce::String("-inf");
+                const float db = 20.0f * std::log10(v * v * 2.0f);
+                return juce::String(std::abs(db) < 0.05f ? 0.0f : db, 1) + " dB";
+            })
+            .withValueFromStringFunction([](const juce::String &s) {
+                const auto t = s.trim();
+                if (t.startsWithIgnoreCase("-inf"))
+                    return 0.0f;
+                const double db = static_cast<double>(t.getFloatValue());
+                if (db <= -140.0)
+                    return 0.0f;
+                return juce::jlimit(0.0f, 1.0f, static_cast<float>(std::sqrt(0.5 * std::pow(10.0, db / 20.0))));
+            })));
     layout.add(std::move(masterGrp));
     return layout;
 }
@@ -837,6 +850,9 @@ juce::File Am01Processor::renderArpSeqMidiFile()
             seq.addEvent(juce::MidiMessage::noteOff(1, note), (double)i * stepTicks + stepTicks * 0.8);
         }
     }
+    const double bpm = std::clamp(static_cast<double>(value(P_TEMPO)), 30.0, 300.0);
+    seq.addEvent(juce::MidiMessage::tempoMetaEvent(static_cast<int>(std::lround(60000000.0 / bpm))), 0.0);
+    seq.sort();
     seq.updateMatchedPairs();
     mf.addTrack(seq);
 

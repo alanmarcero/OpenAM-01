@@ -440,24 +440,49 @@ public:
             if (count <= 260) {
                 const int step = count <= 130 ? 5 : 10;
                 const int anchor = (lo == 0 && hi == 254) ? 127 : 0;
-                int prev = lo - 1;
-                auto pushInt = [&](int v) {
-                    v = juce::jlimit(lo, hi, v);
-                    if (v <= prev)
-                        return;
-                    addValue(parameter.convertTo0to1(static_cast<float>(v)));
-                    prev = v;
-                };
-                pushInt(lo);
+                const int defInt = juce::jlimit(lo, hi, juce::roundToInt(parameter.convertFrom0to1(parameter.getDefaultValue())));
+                std::vector<int> pts;
+                pts.push_back(lo);
+                pts.push_back(defInt);
+                if (lo < 0 && hi > 0)
+                    pts.push_back(0);
+                if ((lo == 0 && hi == 127) || (lo == 0 && hi == 255) || (lo == 0 && hi == 100)) {
+                    const int mid = (lo + hi + 1) / 2;
+                    const auto midTxt = parameter.getText(parameter.convertTo0to1(static_cast<float>(mid)), 32).trim();
+                    if (midTxt == "0" || midTxt == "+0" || midTxt.startsWith("0 "))
+                        pts.push_back(mid);
+                }
                 const int firstDisp = static_cast<int>(std::ceil(static_cast<double>(lo - anchor) / static_cast<double>(step))) * step;
                 for (int d = firstDisp; anchor + d < hi; d += step)
-                    pushInt(anchor + d);
-                pushInt(hi);
+                    pts.push_back(juce::jlimit(lo, hi, anchor + d));
+                pts.push_back(hi);
+                std::sort(pts.begin(), pts.end());
+                pts.erase(std::unique(pts.begin(), pts.end()), pts.end());
+                for (int v : pts)
+                    addValue(parameter.convertTo0to1(static_cast<float>(v)));
                 return;
             }
         }
+        std::vector<float> norms;
+        norms.reserve(24);
         for (int i = 0; i <= 20; ++i)
-            addValue(static_cast<float>(i) / 20.0f);
+            norms.push_back(static_cast<float>(i) / 20.0f);
+        norms.push_back(std::clamp(parameter.getDefaultValue(), 0.0f, 1.0f));
+        if (range.start < 0.0f && range.end > 0.0f)
+            norms.push_back(std::clamp(parameter.convertTo0to1(0.0f), 0.0f, 1.0f));
+        const float zeroTextNorm = parameter.getValueForText("0");
+        if (std::isfinite(zeroTextNorm) && zeroTextNorm > 0.0f && zeroTextNorm < 1.0f
+            && parameter.getText(zeroTextNorm, 32).containsChar('0')) {
+            norms.push_back(zeroTextNorm);
+        }
+        std::sort(norms.begin(), norms.end());
+        float prevNorm = -1.0f;
+        for (float norm : norms) {
+            if (prevNorm >= 0.0f && std::fabs(norm - prevNorm) < 1e-3f)
+                continue;
+            addValue(norm);
+            prevNorm = norm;
+        }
     }
 
     bool applyValueMenuItem(juce::StringRef id, int selection, const std::vector<float> &values,
@@ -519,31 +544,133 @@ public:
         return true;
     }
 
+    static bool parseLeadingNumber(const juce::String &s, double &out)
+    {
+        const auto t = s.trim();
+        if (t.isEmpty())
+            return false;
+        const auto *raw = t.toRawUTF8();
+        char *endPtr = nullptr;
+        const double val = std::strtod(raw, &endPtr);
+        if (endPtr == raw || !std::isfinite(val))
+            return false;
+        out = val;
+        return true;
+    }
+
+    static bool parseCompleteNumber(const juce::String &s, double &out)
+    {
+        const auto t = s.trim();
+        if (t.isEmpty())
+            return false;
+        const auto *raw = t.toRawUTF8();
+        char *endPtr = nullptr;
+        const double val = std::strtod(raw, &endPtr);
+        if (endPtr == raw || *endPtr != '\0' || !std::isfinite(val))
+            return false;
+        out = val;
+        return true;
+    }
+
+    static bool parseNormalizedText(const juce::RangedAudioParameter &parameter, const juce::String &rawText, float &outNorm)
+    {
+        const auto txt = rawText.trim();
+        if (txt.isEmpty())
+            return false;
+        const auto range = parameter.getNormalisableRange();
+        const bool isInt = dynamic_cast<const juce::AudioParameterInt *>(&parameter) != nullptr
+                           || dynamic_cast<const juce::AudioParameterChoice *>(&parameter) != nullptr
+                           || dynamic_cast<const juce::AudioParameterBool *>(&parameter) != nullptr;
+        const bool discreteFloat = !isInt && range.interval >= 1.0f && range.skew == 1.0f
+                                   && (range.end - range.start) <= 4096.0f * range.interval;
+        if (isInt || discreteFloat) {
+            const int lo = juce::roundToInt(range.start);
+            const int hi = juce::roundToInt(range.end);
+            const int step = discreteFloat ? std::max(1, juce::roundToInt(range.interval)) : 1;
+            const int count = (hi - lo) / step + 1;
+            if (count > 0 && count <= 4096) {
+                const auto stripPlus = [](const juce::String &s) {
+                    const auto t = s.trim();
+                    return t.startsWithChar('+') ? t.substring(1).trim() : t;
+                };
+                const auto want = stripPlus(txt);
+                for (int v = lo; v <= hi; v += step) {
+                    const float norm = parameter.convertTo0to1(static_cast<float>(v));
+                    const auto fmt = parameter.getText(norm, 64).trim();
+                    if (fmt.equalsIgnoreCase(txt) || stripPlus(fmt).equalsIgnoreCase(want)) {
+                        outNorm = norm;
+                        return true;
+                    }
+                }
+                double wantNum = 0.0;
+                if (parseCompleteNumber(txt, wantNum)) {
+                    int bestV = lo;
+                    double bestDiff = std::numeric_limits<double>::infinity();
+                    bool anyNumericFmt = false;
+                    for (int v = lo; v <= hi; v += step) {
+                        const float norm = parameter.convertTo0to1(static_cast<float>(v));
+                        double fmtNum = 0.0;
+                        if (!parseLeadingNumber(parameter.getText(norm, 64), fmtNum))
+                            continue;
+                        anyNumericFmt = true;
+                        const double diff = std::fabs(fmtNum - wantNum);
+                        if (diff < bestDiff) {
+                            bestDiff = diff;
+                            bestV = v;
+                        }
+                    }
+                    if (anyNumericFmt) {
+                        outNorm = parameter.convertTo0to1(static_cast<float>(bestV));
+                        return true;
+                    }
+                    outNorm = parameter.convertTo0to1(std::clamp(static_cast<float>(wantNum), range.start, range.end));
+                    return true;
+                }
+            }
+        }
+        const float parsedNorm = parameter.getValueForText(txt);
+        if (std::isfinite(parsedNorm)) {
+            outNorm = std::clamp(parsedNorm, 0.0f, 1.0f);
+            return true;
+        }
+        double fallback = 0.0;
+        if (!parseLeadingNumber(txt, fallback))
+            return false;
+        outNorm = parameter.convertTo0to1(std::clamp(static_cast<float>(fallback), range.start, range.end));
+        return true;
+    }
+
+    bool setParamFromText(juce::StringRef id, const juce::String &text)
+    {
+        auto *entry = find(id);
+        if (entry == nullptr)
+            return false;
+        float norm = 0.0f;
+        if (!parseNormalizedText(entry->parameter, text, norm))
+            return false;
+        setNormalizedParam(*entry, norm);
+        return true;
+    }
+
     void promptDirectValueEntry(juce::String id, juce::Component &anchor)
     {
         auto *entry = find(id);
         if (entry == nullptr)
             return;
+        const auto curText = entry->parameter.getText(entry->parameter.convertTo0to1(entry->effectiveValue()), 64);
         auto *aw = new juce::AlertWindow("Enter Value: " + entry->parameter.getName(64),
-                                         "Current: " + entry->parameter.getCurrentValueAsText(),
+                                         "Current: " + curText,
                                          juce::MessageBoxIconType::NoIcon, &anchor);
-        aw->addTextEditor("val", juce::String(entry->effectiveValue()), "Value:");
+        aw->addTextEditor("val", curText, "Value:");
         aw->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
         aw->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
         aw->enterModalState(true,
-            juce::ModalCallbackFunction::create([this, aw, paramId = std::move(id),
+            juce::ModalCallbackFunction::create([this, paramId = std::move(id),
+                                                 safeAw = juce::Component::SafePointer<juce::AlertWindow>(aw),
                                                  safe = juce::Component::SafePointer<juce::Component>(&anchor)](int res) {
-                if (res != 1 || safe == nullptr)
+                if (res != 1 || safe == nullptr || safeAw == nullptr)
                     return;
-                auto *e = find(paramId);
-                if (e == nullptr)
-                    return;
-                const auto txt = aw->getTextEditorContents("val").trim();
-                if (txt.isEmpty())
-                    return;
-                const auto rng = e->parameter.getNormalisableRange();
-                const float parsed = std::clamp(txt.getFloatValue(), rng.start, rng.end);
-                setNormalizedParam(*e, e->parameter.convertTo0to1(parsed));
+                setParamFromText(paramId, safeAw->getTextEditorContents("val"));
             }),
             true);
     }
