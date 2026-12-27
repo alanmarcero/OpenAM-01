@@ -949,6 +949,14 @@ int main(int argc, char **argv)
             check(tipOff.isEmpty() && tipOn.isNotEmpty(),
                   "Show Tooltips setting genuinely disables and re-enables TooltipWindow");
 
+            const auto &edChildren = amEd->getChildren();
+            const auto hbIt = std::find_if(edChildren.begin(), edChildren.end(),
+                                           [](juce::Component *c) { return dynamic_cast<suite::HoverInfoBar *>(c) != nullptr; });
+            const juce::String expectedVer = "v" JucePlugin_VersionString;
+            const bool hasVersion = hbIt != edChildren.end() && expectedVer.length() > 1
+                                 && static_cast<suite::HoverInfoBar *>(*hbIt)->versionText() == expectedVer;
+            check(hasVersion, ("HoverInfoBar displays " + expectedVer).toRawUTF8());
+
             amEd->toggleBrowser();
             suite::PatchBrowserComponent *browser = nullptr;
             for (auto *c : amEd->getChildren())

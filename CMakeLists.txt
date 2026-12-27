@@ -107,7 +107,8 @@ if(OPENAM01_SNAPSHOT)
     target_sources(OpenAm01Shot PRIVATE tools/snapshot.cpp ${OPENAM01_SOURCES})
     target_include_directories(OpenAm01Shot PRIVATE dsp src)
     target_compile_definitions(OpenAm01Shot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1
-        JucePlugin_Build_Standalone=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+        JucePlugin_Build_Standalone=0 JUCE_MODAL_LOOPS_PERMITTED=1
+        JucePlugin_VersionString="${PLUGIN_VERSION}")
     target_link_libraries(OpenAm01Shot PRIVATE OpenAm01Data juce::juce_audio_utils juce::juce_recommended_config_flags)
     if(MSVC)
         target_link_options(OpenAm01Shot PRIVATE /STACK:8388608)
