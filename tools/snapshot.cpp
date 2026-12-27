@@ -433,8 +433,13 @@ int main(int argc, char **argv)
     check(suite::LastSessionState::isPluginHelperProcessName("auvaltool")
               && suite::LastSessionState::isPluginHelperProcessName("pluginval")
               && suite::LastSessionState::isPluginHelperProcessName("vst3plugintesthost")
+              && suite::LastSessionState::isPluginHelperProcessName("python")
+              && suite::LastSessionState::isPluginHelperProcessName("python3")
+              && suite::LastSessionState::isPluginHelperProcessName("python3.13")
+              && suite::LastSessionState::isPluginHelperProcessName("pythonw")
+              && !suite::LastSessionState::isPluginHelperProcessName("pythonic")
               && !suite::LastSessionState::isPluginHelperProcessName("reaper"),
-          "auval, pluginval and the VST3 test host do not write the last session");
+          "auval, pluginval, VST3 test host and Python hosts do not write the last session");
     {
         // After a crash the Standalone restores its autosave. JUCE then applies the older state from the app's settings
         // file, and the newer autosave must win. The options match src/suite/LowLatencyStandaloneApp.cpp.
@@ -1027,10 +1032,18 @@ int main(int argc, char **argv)
             check(blockedInOverlay, "Cmd+Z shortcut does not mutate synth undo stack while Patch Browser overlay is open");
             proc.refreshPatchBanks();
             bool noDupCountInName = true;
-            for (const auto &b : proc.patchManager().banks())
+            bool embeddedBankBranded = false;
+            for (const auto &b : proc.patchManager().banks()) {
                 if (b.name.endsWith(")"))
                     noDupCountInName = false;
-            check(noDupCountInName, "Factory bank name omits redundant count suffix so PatchBrowserComponent never renders (64) (64)");
+                if (b.id == "factory" && b.name == "Alan M SH-01A")
+                    embeddedBankBranded = true;
+            }
+            check(noDupCountInName && embeddedBankBranded,
+                  "Embedded bank is branded Alan M SH-01A without a redundant count suffix");
+            check(am::MAXV == 24 && am::PARAMS[am::P_VOICES].def == am::NVOICES - 1
+                      && proc.value(am::P_VOICES) == am::NVOICES - 1,
+                  "Polyphony defaults to 24 VOICES with MAXV == 24");
 
             // Reset to Default clears active MIDI CC override even when host parameter already equals getDefaultValue().
             if (auto *vcfParam = proc.apvts.getParameter("vcf_freq")) {

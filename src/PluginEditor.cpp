@@ -1181,18 +1181,18 @@ void Panel::patchMenu(juce::Rectangle<int> screen)
     enum { WRITE = 100000, IMPORT, FOLDER };
     juce::PopupMenu m;
     const int cur = proc.getCurrentProgram();
-    m.addSectionHeader("FACTORY");
+    m.addSectionHeader("ALAN M");
     for (int b = 0; b * 8 < NFACTORY; b++) {
         juce::PopupMenu sub;
         for (int i = b * 8; i < juce::jmin(NFACTORY, b * 8 + 8); i++)
             sub.addItem(i + 1, proc.getProgramName(i), true, i == cur);
         m.addSubMenu("BANK " + juce::String(b + 1), sub, true, nullptr, cur >= b * 8 && cur < b * 8 + 8);
     }
-    m.addSectionHeader("YOUR PATCHES");
-    for (int i = NFACTORY; i < proc.programCount(); i++)
-        m.addItem(i + 1, proc.getProgramName(i), true, i == cur);
-    if (proc.userPrograms.empty())
-        m.addItem(-1, "(WRITE keeps the sound; IMPORT takes .PRM files)", false, false);
+    if (!proc.userPrograms.empty()) {
+        m.addSectionHeader("USER PATCHES");
+        for (int i = NFACTORY; i < proc.programCount(); i++)
+            m.addItem(i + 1, proc.getProgramName(i), true, i == cur);
+    }
     m.addSeparator();
     m.addItem(WRITE, "WRITE...");
     m.addItem(IMPORT, "IMPORT .PRM / .ZIP...");
@@ -1266,7 +1266,7 @@ void Panel::setupMenu(juce::Rectangle<int> screen)
 
 void Panel::writeDialog()
 {
-    auto *w = new juce::AlertWindow("WRITE", "Keep the sound as a patch of your own (an SH-01A .PRM file):",
+    auto *w = new juce::AlertWindow("WRITE", "Save the current sound as an SH-01A .PRM file:",
                                     juce::MessageBoxIconType::NoIcon, this);
     w->setLookAndFeel(&look);
     w->addTextEditor("name", proc.programName(), "Name");
