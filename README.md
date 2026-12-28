@@ -4,7 +4,7 @@ Clean-room polysynth plugin modeled on the SH-01A (SH-101 architecture) mounted 
 
 ![OpenAM-01 front panel](docs/screenshots/preview.png)
 
-[Download the latest release](https://github.com/alanmarcero/OpenAM-01-releases/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) | [All plugins at alanmarcero.com/plugins](https://alanmarcero.com/plugins)
+[Download the latest release](https://github.com/alanmarcero/OpenAM-01/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) | [All plugins at alanmarcero.com/plugins](https://alanmarcero.com/plugins)
 
 ## Beta status
 
@@ -30,6 +30,18 @@ Illuminated panel with arpeggio, hold, poly mode, and touched VCF FREQ on the do
 ![OpenAM-01 illuminated front panel](docs/screenshots/lit.png)
 
 See [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md) for deterministic snapshot generation instructions.
+
+## Formats and installation
+
+Install automatically with [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest), or download an archive from [Releases](https://github.com/alanmarcero/OpenAM-01/releases/latest) and copy the plugin bundle to your system folder:
+
+| Platform | Formats | Standard plugin location |
+|---|---|---|
+| Windows | VST3, CLAP | `C:\Program Files\Common Files\VST3\` and `C:\Program Files\Common Files\CLAP\` |
+
+macOS and Linux archives are not published yet.
+
+User `.PRM` patches save to and load from `Documents/OpenAM-01/Patches`.
 
 ## Patches and `.PRM` files
 
