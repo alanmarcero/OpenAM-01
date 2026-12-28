@@ -4,7 +4,7 @@ Clean-room polysynth plugin modeled on the SH-01A (SH-101 architecture) mounted 
 
 ![OpenAM-01 front panel](docs/screenshots/preview.png)
 
-[Download the latest release](https://github.com/alanmarcero/OpenAM-01/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) | [All plugins at alanmarcero.com/plugins](https://alanmarcero.com/plugins)
+[Download the latest release](https://github.com/alanmarcero/OpenAM-01/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest) | [All plugins at alanmarcero.com/plugins](https://alanmarcero.com/plugins)
 
 ## Beta status
 
@@ -33,7 +33,7 @@ See [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md) for deterministic snapshot genera
 
 ## Formats and installation
 
-Install automatically with [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest), or download an archive from [Releases](https://github.com/alanmarcero/OpenAM-01/releases/latest) and copy the plugin bundle to your system folder:
+Install automatically with [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest), or download an archive from [Releases](https://github.com/alanmarcero/OpenAM-01/releases/latest) and copy the plugin bundle to your system folder:
 
 | Platform | Formats | Standard plugin location |
 |---|---|---|
