@@ -3,6 +3,9 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.7.10
+- Package Standalone alongside VST3/AU across Windows, macOS Universal, and Linux release archives.
+
 ## 0.7.9
 - Show the plugin version in the bottom-right corner of the hover info bar, clear of hover readouts and the window resize grip.
 
