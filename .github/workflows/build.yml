@@ -26,8 +26,8 @@ jobs:
 
       - name: Engine tests
         run: |
-          cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-tests --parallel
+          cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-mcx16"
+          cmake --build build-tests --parallel 2
           ./build-tests/engine_tests
 
       - name: Configure
@@ -90,15 +90,15 @@ jobs:
 
       - name: Engine tests
         run: |
-          cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-tests --parallel
+          cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-mcx16"
+          cmake --build build-tests --parallel 2
           ./build-tests/engine_tests
 
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-mcx16"
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 2
 
       - name: Package
         run: |
