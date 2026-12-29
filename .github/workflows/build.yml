@@ -4,12 +4,19 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
-
+    inputs:
+      release_tag:
+        description: Optional release tag to build and upload into
+        default: ''
+      only_mac:
+        description: Build macOS only
+        type: boolean
+        default: false
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ inputs.only_mac && '-mac' || '' }}
   cancel-in-progress: true
 
 env:
@@ -23,10 +30,12 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
 
       - name: Engine tests
         run: |
-          cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-mcx16" -DCMAKE_CXX_STANDARD_LIBRARIES="-latomic"
+          cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release
           cmake --build build-tests --parallel 2
           ./build-tests/engine_tests
 
@@ -34,7 +43,7 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 3
 
       - name: Sign ad hoc
         run: |
@@ -61,10 +70,10 @@ jobs:
           ditto -c -k dist OpenAM-01-macOS-universal.zip
 
       - name: Upload package to source release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "CI build artifacts" || true
           for attempt in 1 2 3; do
@@ -74,6 +83,7 @@ jobs:
           exit 1
 
   linux:
+    if: ${{ !inputs.only_mac }}
     name: Linux · x64 VST3 + Standalone
     runs-on: ubuntu-24.04
     permissions:
@@ -124,6 +134,7 @@ jobs:
           exit 1
 
   windows:
+    if: ${{ !inputs.only_mac }}
     name: Windows · x64 VST3
     runs-on: windows-latest
     permissions:
@@ -134,14 +145,14 @@ jobs:
       - name: Engine tests
         run: |
           cmake -S tests -B build-tests
-          cmake --build build-tests --config Release --parallel
+          cmake --build build-tests --config Release --parallel 3
           ./build-tests/Release/engine_tests.exe
 
       - name: Configure
         run: cmake -B build -A x64 -DOPENAM01_SNAPSHOT=ON
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 3
 
       - name: Host checks and preview capture
         shell: pwsh
