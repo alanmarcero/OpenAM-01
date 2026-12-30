@@ -2043,7 +2043,8 @@ void Am01Editor::updateHoverInfo()
     if (!hoverBar_.isVisible())
         return;
     if (proc.midiCc.isLearning()) {
-        hoverBar_.setInfo(proc.midiCc.learningParamId(), "", -1, false, true, "Move any MIDI CC knob/slider to bind...");
+        hoverBar_.setInfo(proc.midiCc.learningDisplayName(), "", -1, false, true,
+                          "Listening for incoming MIDI CC (Esc or click banner to cancel)");
         return;
     }
     auto *under = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
@@ -2076,6 +2077,7 @@ bool Am01Editor::keyPressed(const juce::KeyPress &key)
     if (dynamic_cast<juce::TextEditor *>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
         return false;
     if (key == juce::KeyPress::escapeKey) {
+        if (proc.midiCc.isLearning()) { proc.midiCc.cancelLearn(); return true; }
         if (browser_ != nullptr && browser_->isVisible()) { browser_->setVisible(false); return true; }
         if (settings_ != nullptr && settings_->isVisible()) { settings_->setVisible(false); return true; }
         panel.cancelPerformanceDrag();

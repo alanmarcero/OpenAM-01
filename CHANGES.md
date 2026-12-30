@@ -3,6 +3,10 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.7.12
+- Add top-level MIDI Learn / MIDI Unlearn items to every parameter right-click menu, an in-editor MIDI Learn status and confirmation banner (Esc or click to cancel), and friendly parameter names in the hover info bar while learning.
+- Allow CC 0 and CC 32 to be learned or mapped (bypassing Bank Select when consumed) while ignoring Channel Mode Messages (CC 120-127) during MIDI Learn.
+
 ## 0.7.11
 - Hardware-calibrated SH-01A fast LFO and dynamic IR3109 ladder physics: per-sample sub-sample LFO integration across all six waveforms (ORIGINAL up to 35.86 Hz and ADVANCED audio-rate up to 143.33 Hz with 2-pole CV-bus smoothing, unattenuated ADVANCED RANDOM steps, and ~950 Hz audio-rate NOISE LFO), per-sample exponential V/Oct VCO FM and triangle-bus LFO PWM, 0.75 ms BA662 VCA gate attack, near-Hopf self-oscillation startup bloom, oversampled IR3109 cutoff substep interpolation, and 2-octave (+2400 cents) BENDER VCO calibration.
 

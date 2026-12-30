@@ -1068,6 +1068,59 @@ int main(int argc, char **argv)
                 proc.midiCc.assignCc("vcf_freq", -1);
                 check(ccOverrodeAtDefault && resetClearedOverride,
                       "Reset to Default clears active MIDI CC override even when host parameter already equals default");
+
+                // Interactive MIDI Learn: arm, ignore CC 120/121/123, capture CC 0 (skipping Bank Select) and normal CC,
+                // apply immediately, flushHostNotification(), unlearn, and banner attach/detach.
+                proc.setCurrentProgram(1);
+                proc.setValue(am::P_VCF_FREQ, 200);
+                const int hostVcf = proc.value(am::P_VCF_FREQ);
+                const int baseChildren = amEd->getNumChildComponents();
+                proc.midiCc.startLearn("vcf_freq", amEd);
+                const bool armedOk = proc.midiCc.isLearning("vcf_freq")
+                                  && proc.midiCc.learningDisplayName() == vcfParam->getName(64)
+                                  && amEd->getNumChildComponents() == baseChildren + 1;
+                juce::MidiBuffer modeMsgs;
+                modeMsgs.addEvent(juce::MidiMessage::controllerEvent(1, 120, 0), 0);
+                modeMsgs.addEvent(juce::MidiMessage::controllerEvent(1, 121, 0), 1);
+                modeMsgs.addEvent(juce::MidiMessage::controllerEvent(1, 123, 0), 2);
+                block(modeMsgs);
+                const bool ignoredModeMsgs = proc.midiCc.isLearning("vcf_freq")
+                                          && proc.midiCc.assignment("vcf_freq") == -1;
+                juce::MidiBuffer learnCc0;
+                learnCc0.addEvent(juce::MidiMessage::controllerEvent(1, 0, 5), 0);
+                block(learnCc0);
+                const bool learnedCc0 = !proc.midiCc.isLearning()
+                                     && proc.midiCc.assignment("vcf_freq") == 0
+                                     && proc.midiCc.hasMapping(0)
+                                     && proc.value(am::P_VCF_FREQ) == 10
+                                     && proc.midiCc.flushHostNotification()
+                                     && !proc.midiCc.flushHostNotification();
+                juce::MidiBuffer pcAfterCc0;
+                pcAfterCc0.addEvent(juce::MidiMessage::programChange(1, 0), 0);
+                block(pcAfterCc0);
+                ((juce::Timer *)&proc)->timerCallback();
+                const bool bankSelectSkipped = (proc.getCurrentProgram() == 0);
+                proc.setValue(am::P_VCF_FREQ, hostVcf);
+                proc.midiCc.startLearn("vcf_freq", amEd);
+                juce::MidiBuffer learnCc102;
+                learnCc102.addEvent(juce::MidiMessage::controllerEvent(1, 102, 127), 0);
+                block(learnCc102);
+                const bool learnedCc102 = !proc.midiCc.isLearning()
+                                       && proc.midiCc.assignment("vcf_freq") == 102
+                                       && proc.value(am::P_VCF_FREQ) == 255
+                                       && proc.midiCc.flushHostNotification()
+                                       && !proc.midiCc.hasMapping(0);
+                proc.midiCc.assignCc("vcf_freq", -1);
+                const bool unlearnedOk = proc.midiCc.assignment("vcf_freq") == -1
+                                      && !proc.midiCc.hasMapping(102)
+                                      && proc.value(am::P_VCF_FREQ) == hostVcf;
+                proc.midiCc.startLearn("vcf_freq", amEd);
+                proc.midiCc.cancelLearn();
+                const bool cancelledOk = !proc.midiCc.isLearning()
+                                      && amEd->getNumChildComponents() == baseChildren;
+                check(armedOk && ignoredModeMsgs && learnedCc0 && bankSelectSkipped
+                          && learnedCc102 && unlearnedOk && cancelledOk,
+                      "MIDI Learn ignores CC 120/121/123, captures CC 0 and normal CC with immediate apply, flushHostNotification, unlearn, and banner lifecycle");
             }
 
             // All-parameter getText -> getValueForText round-trip across min, default, mid, and max.
