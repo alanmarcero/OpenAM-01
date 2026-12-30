@@ -269,12 +269,11 @@ void Engine::prepare(double sampleRate)
     dcK = std::exp(-2.0f * PI * 10.6f / sr);
     dcL = dcR = dcxL = dcxR = 0.0f;
     nzPinkA = nzPinkB = nzLp1 = nzIc1 = nzIc2 = 0.0f;
-    lfoPh = lfoHeld = lfoOut = lfoNz = lfoTri = lfoMod = 0.0f;
-    lfoTriState = lfoModState = 0.0f;
-    lfoWrapped = false;
-    lfoTrigAt = -1;
-    lfoRelAt = -1;
-    lfoPrevHigh = true;
+    lfoPh = lfoHeld = lfoOut = lfoNz = lfoTri = lfoMod = lfoTriPrev = 0.0f;
+    lfoTriState = lfoModState = lfoTriLp2 = lfoModLp2 = 0.0f;
+    std::memset(lfoTriBuf, 0, sizeof lfoTriBuf);
+    std::memset(lfoModBuf, 0, sizeof lfoModBuf);
+    lfoTrigMask = lfoRelMask = 0;
     vcfCutS = unit(P[P_VCF_FREQ]);
     snapKnobs();
     hasLastPitch = false;
@@ -503,10 +502,7 @@ void Engine::keyDown(int note)
     if (P[P_ENV_TRIG] == ET_LFO && !wasHeld && !anyGated) {
         /* Probe 37/37b/37c: SH-01A hard-syncs LFO phase to 0 on 0->1 key-down in EnvTrg=LFO mode */
         lfoPh = 0.0f;
-        lfoPrevHigh = true;
-        lfoWrapped = false;
-        lfoTrigAt = -1;
-        lfoRelAt = -1;
+        lfoTrigMask = lfoRelMask = 0;
     }
     const int prevNote = monoPick();
     if (nKeys < NKEYS)
@@ -900,6 +896,7 @@ void Engine::startVoice(Voice &v, int key, int note, float detPos, float panPos,
         v.env = v.envOvs = 0.0f;
         v.amp = 0.0f;
         v.hp1 = v.hp2 = 0.0f;
+        v.prevG = -1.0f;
         v.smOk = false;
         const float k0 = vcfResK(P[P_VCF_RES]);
         const int os = effectiveOs();
@@ -910,7 +907,8 @@ void Engine::startVoice(Voice &v, int key, int note, float detPos, float panPos,
             /* SH-01A self-oscillation free-runs continuously in the VCF; pre-seed the 4-pole BA662 limit-cycle eigenvector
              * converted from output phasors Y_i to trapezoidal integrator states S_i = Re((1 - j*g) * Y_i). */
             const float d = std::sqrt(k - 1.0f);
-            const float a3 = d / (1.0f + 1.32f * d);
+            const float hopfBloom = clampf((k - 1.05f) * (1.0f / 0.20f), 0.28f, 1.0f);
+            const float a3 = (d / (1.0f + 1.32f * d)) * hopfBloom;
             const float g = tanW(minf(hz * (PI / fos), 1.35f));
             const float c = sinTurn(v.ph + 0.25f), s = sinTurn(v.ph);
             const float r0 = 2.8284271f * a3, r1 = 1.4142136f * a3, r3 = 0.70710678f * a3;
@@ -1199,103 +1197,6 @@ float Engine::vcfBaseOct(const Voice &v) const
            atExpr * 1.6f + slideExpr * 2.2f + (v.own * vintageDriftScale) * 0.01f;
 }
 
-void Engine::lfoChunk()
-{
-    const float dt = (float)CH / sr;
-    const float hz = lfoHz(P[P_LFO_RATE], P[P_LFO_MODE]);
-    /* sample-rate-invariant ~110 Hz LPF noise for LW_NOISE (exact discrete 1-pole variance match to 44.1 kHz) */
-    const float nzA = 1.0f - std::exp(-2.0f * PI * 110.0f * dt);
-    const float nzScale = std::sqrt(0.12472f * (2.0f - nzA) / maxf(nzA, 1e-6f));
-    lfoNz = flushDn(lfoNz + (rndF(lfoSeed) * nzScale - lfoNz) * nzA);
-    const int wave = P[P_LFO_WAVE];
-
-    /* lfoOut: normalized [-1, +1] for LED.
-     * lfoTri: hardware-verified SH-01A/SH-101 triangle bus (PWM=LFO and Mod Wheel ALWAYS tap triangle, all 6 waves).
-     * lfoMod: hardware-measured per-waveform scaling for VCO Mod & VCF Mod through ~75 Hz 1-pole CV bus smoother
-     *         (SQUARE +-1.0, SAW/REV +-1.33, TRIANGLE ORIG [-2.20,+1.30] / ADV [-1.75,+1.75], RANDOM +-1.50). */
-    /* probe_15 verified: 75 Hz CV-bus LPF applies in LfoMode=ADV (non-NOISE); integrate the piecewise-linear
-     * waveform analytically through the 1-pole ODE and average over the chunk so harmonics above sr / (2 * CH)
-     * do not alias back into the modulation passband. */
-    const double dtd = (double)CH / (double)sr;
-    // ORIG has no CV-bus LPF but still needs the chunk average. A point sample per chunk aliases.
-    const double wc = P[P_LFO_MODE] ? 2.0 * 3.14159265358979323846 * 75.0 : 1e12;
-    const double dph = (double)hz * dtd;
-    double ph = (double)lfoPh;
-    double rem = dph;
-    double yTri = (double)lfoTriState, yMod = (double)lfoModState;
-    double accTri = 0.0, accMod = 0.0;
-    const bool filterMod = wave != LW_NOISE && wave != LW_TRI;
-    lfoWrapped = false;
-    lfoTrigAt = -1;
-    lfoRelAt = -1;
-    if (dph > 0.0) {
-        if (ph < 0.5 && ph + dph >= 0.5)
-            lfoRelAt = (int)clampf((float)((0.5 - ph) / dph) * (float)CH, 0.0f, (float)(CH - 1));
-        if (ph + dph >= 1.0)
-            lfoTrigAt = (int)clampf((float)((1.0 - ph) / dph) * (float)CH, 0.0f, (float)(CH - 1));
-    }
-    while (rem > 0.0 && dph > 0.0) {
-        const double nxt = ph < 0.25 ? 0.25 : ph < 0.5 ? 0.5 : ph < 0.75 ? 0.75 : 1.0;
-        const double span = nxt - ph;
-        const bool hitBp = rem >= span;
-        const double step = hitBp ? span : rem;
-        if (step <= 0.0)
-            break;
-        const double p1 = hitBp ? nxt : ph + step;
-        const double h = (step / dph) * dtd;
-        stepCvLpfLinear(yTri, lfoTriAt(ph), lfoTriAt(p1), h, wc, accTri);
-        if (filterMod) {
-            double x0 = 0.0, x1 = 0.0;
-            if (wave == LW_SAW) {
-                x0 = 1.33 * (2.0 * ph - 1.0);
-                x1 = 1.33 * (2.0 * p1 - 1.0);
-            } else if (wave == LW_REVSAW) {
-                x0 = 1.33 * (1.0 - 2.0 * ph);
-                x1 = 1.33 * (1.0 - 2.0 * p1);
-            } else if (wave == LW_SQUARE) {
-                x0 = x1 = ph < 0.5 ? 1.0 : -1.0;
-            } else {
-                x0 = x1 = 1.50 * (double)lfoHeld;
-            }
-            stepCvLpfLinear(yMod, x0, x1, h, wc, accMod);
-        }
-        rem -= step;
-        if (hitBp && nxt >= 1.0) {
-            ph = 0.0;
-            lfoWrapped = true;
-            lfoHeld = rndF(lfoSeed);
-        } else {
-            ph = p1;
-        }
-    }
-    lfoPh = (float)ph;
-    if (lfoPh >= 1.0f)
-        lfoPh = 0.0f;
-    lfoTriState = flushDn((float)yTri);
-    lfoTri = flushDn((float)(accTri / dtd));
-    const float phEnd = lfoPh;
-    switch (wave) {
-    case LW_SAW: lfoOut = 2.0f * phEnd - 1.0f; break;
-    case LW_REVSAW: lfoOut = 1.0f - 2.0f * phEnd; break;
-    case LW_SQUARE: lfoOut = phEnd < 0.5f ? 1.0f : -1.0f; break;
-    case LW_RANDOM: lfoOut = lfoHeld; break;
-    case LW_NOISE: lfoOut = clampf(lfoNz * 1.6f, -1.0f, 1.0f); break;
-    default: lfoOut = (float)lfoTriAt(phEnd); break;
-    }
-    if (wave == LW_NOISE) {
-        lfoModState = lfoMod = clampf(lfoNz * 2.1f, -1.5f, 1.5f);
-        return;
-    }
-    if (wave == LW_TRI) {
-        const float triOff = P[P_LFO_MODE] ? 0.0f : 0.45f;
-        lfoModState = flushDn(1.75f * lfoTriState - triOff);
-        lfoMod = flushDn(1.75f * lfoTri - triOff);
-        return;
-    }
-    lfoModState = flushDn((float)yMod);
-    lfoMod = flushDn((float)(accMod / dtd));
-}
-
 /* --------------------------------------------------------------- the voice --- */
 void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
 {
@@ -1309,7 +1210,10 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         v.driftN = (int)((0.3f + 0.5f * (float)(rndU(v.seed) & 1023u) / 1023.0f) / dt);
     }
     v.drift += (v.driftTo - v.drift) * (1.0f - std::exp(-dt / 0.4f));
-    const float lfoT = lfoTri, lfoM = lfoMod, vcoMod = vcoModS, modDepth = unit(P[P_MOD_DEPTH]);
+    const float vcoMod = vcoModS, modDepth = unit(P[P_MOD_DEPTH]);
+    const float vcoModDepth = vcoMod * (0.97f + 19.24f * vcoMod * vcoMod);
+    const float wheelDepth = modS * 8.90f * modDepth;
+    const bool hasLfoPitch = vcoModDepth > 1e-6f || wheelDepth > 1e-6f;
     const bool analog = unison.model && v.stack >= 4;
     const float vintage = analog ? unison.vintage : 0.0f;
     const auto card = static_cast<uint32_t>(&v - V);
@@ -1327,34 +1231,39 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         calibration += vintage * (drift + thermal) * vintageDriftScale;
     }
     const float transSemi = 12.0f * (float)(P[P_OCTAVE] - OCT_M) + (float)keyTrans;
-    // BENDER VCO at 255 bends 1200 cents (SH-101 manual p.31).
-    const float bendRange = bendRangeOverride > 0 ? (float)bendRangeOverride : 12.0f * unit(P[P_BEND_VCO]);
+    // Hardware-measured SH-01A BENDER VCO curve spans 0..2400 cents; default 2-semitone override applies when slider is 0.
+    const float bv = unit(P[P_BEND_VCO]);
+    const float sliderBend = 24.0f * bv * (1.0f + 0.14f * (1.0f - bv));
+    const bool useOverride = bendRangeOverride > 0 && (P[P_BEND_VCO] == 0 || bendRangeOverride != 2);
+    const float bendRange = useOverride ? (float)bendRangeOverride : sliderBend;
     const int clampedNote = v.note < 0 ? 0 : v.note > 127 ? 127 : v.note;
     const float microCents = masterTuneCents + tuningCents[clampedNote];
     const float mpeBendOffset = mpeOn ? (v.mpeBend * mpeBendSemi) : 0.0f;
-    float semis = (float)v.pitch + 12.0f * (float)RANGE_OCTAVES[P[P_VCO_RANGE]] + transSemi +
-                  ((float)P[P_TUNE] + microCents) * 0.01f + bendS * bendRange + mpeBendOffset +
-                  lfoM * vcoMod * (0.97f + 19.24f * vcoMod * vcoMod) +
-                  modS * lfoT * 8.90f * modDepth + (det + calibration) * 0.01f;
+    const float baseSemis = (float)v.pitch + 12.0f * (float)RANGE_OCTAVES[P[P_VCO_RANGE]] + transSemi +
+                  ((float)P[P_TUNE] + microCents) * 0.01f + bendS * bendRange + mpeBendOffset + (det + calibration) * 0.01f;
     const int os = effectiveOs();
     const float fos = sr * (float)os, iso = 1.0f / (float)os, wmax = 0.43f * fos, piOverFos = PI / fos;
     /* PULSE WIDTH: hardware-measured duty(x) = 0.4950 - 0.4645*x; LFO PWM taps triangle core bipolar (3%..97%) */
     const float pwAmt = unit(P[P_VCO_PW]);
+    const bool lfoPwm = P[P_VCO_PWM_SRC] == PS_LFO;
     float pwTgt = 0.4950f - 0.4645f * pwAmt;
-    if (P[P_VCO_PWM_SRC] == PS_LFO)
-        pwTgt = clampf(0.4950f - 0.4645f * pwAmt * lfoT, 0.03f, 0.97f);
-    else if (P[P_VCO_PWM_SRC] == PS_ENV)
+    if (lfoPwm)
+        pwTgt = clampf(0.4950f - 0.4645f * pwAmt * lfoTri, 0.03f, 0.97f);
+    if (P[P_VCO_PWM_SRC] == PS_ENV)
         pwTgt = clampf(0.4950f - 0.4570f * pwAmt * ((float)v.env + v.envOvs), 0.030f, 0.495f);
     /* the VCF: hardware-calibrated SH-01A curve (probes 02, 19: 4.084 Hz * 2^(11.641*x) with 96 kHz ACB warping, KYBD C2=36) */
-    float oct0 = vcfBaseOct(v);
+    const float vcfLfoScale = 3.875f * vcfModS;
+    float oct0 = vcfBaseOct(v) - lfoMod * vcfLfoScale;
+    float pwTrim = 0.0f;
     if (analog) {
         oct0 += 0.022f * trim(2) - v.own * vintageDriftScale * 0.01f;
-        pwTgt = clampf(pwTgt + 0.005f * trim(3), 0.03f, 0.97f);
+        pwTrim = 0.005f * trim(3);
+        pwTgt = clampf(pwTgt + pwTrim, 0.03f, 0.97f);
     }
     const float ve = vcfEnvS;
     const float envOct = ve * (1.8024f + ve * (3.4965f + ve * (-1.1672f + ve * 3.5548f)));
     float tgt[NSM];
-    tgt[SM_INC] = minf(hzOf(semis) * isr, 0.45f);
+    tgt[SM_INC] = minf(hzOf(baseSemis) * isr, 0.45f);
     tgt[SM_PW] = pwTgt;
     tgt[SM_GP] = 0.318f * unit(P[P_MIX_PULSE]);
     tgt[SM_GS] = 0.450f * unit(P[P_MIX_SAW]);
@@ -1378,7 +1287,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         const bool main = P[P_MIX_SAW] || P[P_MIX_PULSE];
         const int div = P[P_MIX_SUB_TYPE] == ST_1OCT ? 2 : 4;
         const bool sub = P[P_MIX_SUB] != 0;
-        const float root = hzOf(semis - (det + calibration) * 0.01f) * isr;
+        const float root = hzOf(baseSemis - (det + calibration) * 0.01f) * isr;
         v.body.tune(main ? root : root / static_cast<float>(div), main && sub ? div : 0, v.slot, v.stack,
                     analog && (main || sub) ? unison.body : 0.0f, v.smOk ? slew : 1.0f);
     }
@@ -1422,7 +1331,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     const double kA = coef(attackTau(aPrm) * (1.0f + 0.04f * trim(5)), sr, 1.0f);
     const double kD = coef(tauD * (1.0f + 0.03f * trim(6)), sr, 1.0f);
     const double kR = coef(tauR * (1.0f + 0.03f * trim(7)), sr, 1.0f);
-    const float kG = (float)coef(0.0024f, sr, 1.0f),
+    const float kGa = (float)coef(0.00075, sr, 1.0), kG = (float)coef(0.0024f, sr, 1.0f),
                 kOvs = std::exp(-isr / tauOvs);
     const bool vcaEnv = P[P_VCA_MODE] == VM_ENV;
     const int subType = P[P_MIX_SUB_TYPE];
@@ -1493,9 +1402,10 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
     float lvl = 0.0f;
     for (int s = 0; s < CH; s++) {
         if (P[P_ENV_TRIG] == ET_LFO && v.gate) {
-            if (s == lfoTrigAt)
+            const uint16_t sBit = static_cast<uint16_t>(1u << s);
+            if ((lfoTrigMask & sBit) != 0u)
                 retrigger(v);
-            if (s == lfoRelAt && v.stage != ES_IDLE)
+            if ((lfoRelMask & sBit) != 0u && v.stage != ES_IDLE)
                 v.stage = ES_REL;
         }
         for (int i = 0; i < NSM; i++)
@@ -1543,7 +1453,8 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
                 v.envOvs = 0.0f;
         }
         const float envOut = (float)v.env + v.envOvs;
-        v.amp += ((v.gate ? 1.0f : 0.0f) - v.amp) * kG;
+        const float kGate = v.gate ? kGa : kG;
+        v.amp += ((v.gate ? 1.0f : 0.0f) - v.amp) * kGate;
         if (!v.gate && v.amp < 1.5e-5f)
             v.amp = maxf(0.0f, v.amp - 1.5e-5f * kG);
         float vca = vcaEnv ? envOut : v.amp;
@@ -1565,10 +1476,14 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         }
         /* shared global SH-01A noise sample + tiny per-voice hiss so self-oscillating VCF voices start independently */
         const float hiss = 2e-5f * rndF(v.seed);
-        float oct = cur[SM_CUT] + envOct * envOut;
+        float oct = cur[SM_CUT] + lfoModBuf[s] * vcfLfoScale + envOct * envOut;
         /* probe_21b verified: SH-01A VCF ceiling ~20.9 kHz (oct 12.50) prevents phantom 19 kHz self-osc while matching open Res=0 air */
         const float hz = vcfCutHz(oct, wmax);
         float g = tanW(minf(hz * piOverFos, 1.35f));
+        const float gPrev = v.prevG < 0.0f ? g : v.prevG;
+        v.prevG = g;
+        const float dg = g - gPrev;
+        const bool interpG = os > 1 && std::fabs(dg) > 1e-6f;
         const float kRaw = cur[SM_RES];
         const float k = vcfEffK(kRaw, hz);
         const float dcRatio = (1.0f + 4.0f * k) / (1.0f + 4.0f * kRaw);
@@ -1576,11 +1491,32 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
         const float inv1pg = 1.0f / (1.0f + g);
         const float G = g * inv1pg, G2 = G * G, G3 = G2 * G, G4 = G2 * G2;
         const float fourK = 4.0f * k, invLin = 1.0f / (1.0f + fourK * G4);
-        const float inc = cur[SM_INC] * iso, pw = cur[SM_PW], gP = cur[SM_GP], gS = cur[SM_GS], gB = cur[SM_GB];
-        const float pwStepSub = stp[SM_PW] * iso;
+        float inc = cur[SM_INC] * iso;
+        if (hasLfoPitch) {
+            const float lfoSemis = lfoModBuf[s] * vcoModDepth + lfoTriBuf[s] * wheelDepth;
+            inc = minf(cur[SM_INC] * fexp2(lfoSemis * (1.0f / 12.0f)), 0.45f) * iso;
+        }
+        const float pw = cur[SM_PW], gP = cur[SM_GP], gS = cur[SM_GS], gB = cur[SM_GB];
+        float pwStepSub = stp[SM_PW] * iso;
         float pw0 = pw - stp[SM_PW];
+        if (lfoPwm) {
+            const float triPrev = s == 0 ? lfoTriPrev : lfoTriBuf[s - 1];
+            const float pwCur = clampf(0.4950f - 0.4645f * pwAmt * lfoTriBuf[s] + pwTrim, 0.03f, 0.97f);
+            pw0 = clampf(0.4950f - 0.4645f * pwAmt * triPrev + pwTrim, 0.03f, 0.97f);
+            pwStepSub = (pwCur - pw0) * iso;
+        }
         float yos[4];
         for (int q = 0; q < os; q++) {
+            float Gq = G, G2q = G2, G3q = G3, G4q = G4, inv1pgQ = inv1pg, invLinQ = invLin;
+            if (interpG) {
+                const float gs = gPrev + (float)(q + 1) * iso * dg;
+                inv1pgQ = 1.0f / (1.0f + gs);
+                Gq = gs * inv1pgQ;
+                G2q = Gq * Gq;
+                G3q = G2q * Gq;
+                G4q = G2q * G2q;
+                invLinQ = 1.0f / (1.0f + fourK * G4q);
+            }
             /* the VCO: one phase, the sawtooth and the pulse from it, the sub counting its cycles; each corner
              * band-limited where it falls between the samples (including bidirectional PWM crossings) */
             const float pw1 = pw0 + pwStepSub;
@@ -1619,7 +1555,7 @@ void Engine::voiceChunk(Voice &v, float *Lo, float *Ro)
             pw0 = pw1;
             float naive = gS * (1.0f - 2.0f * p) + gP * (p < pw1 ? 1.0f : -1.0f) + gB * v.sub;
             float x = v.ring.out(naive) + cur[SM_GN] * nzBuf[s * os + q] + hiss;
-            yos[q] = f4(x, G, G2, G3, G4, inv1pg, fourK, invLin) * makeup;
+            yos[q] = f4(x, Gq, G2q, G3q, G4q, inv1pgQ, fourK, invLinQ) * makeup;
         }
         const bool osDrop = os < v.osLast;
         if (os != v.osLast) {
@@ -1718,7 +1654,38 @@ void Engine::chunk()
     vcfKybdS = flushDn(vcfKybdS + (unit(P[P_VCF_KYBD]) - vcfKybdS) * kcCut);
     vcoModS = flushDn(vcoModS + (unit(P[P_VCO_MOD]) - vcoModS) * kcCut);
     clockChunk();
-    lfoChunk();
+
+    // Per-sample sub-sample LFO integration keeps alias spurs <-95 dB without 16-sample chunk smearing.
+    // RANDOM bypasses the 75 Hz ADV CV-bus LPF on SH-01A hardware, and LW_NOISE is ~950 Hz audio-rate noise.
+    lfoTriPrev = lfoTri;
+    lfoTrigMask = 0;
+    lfoRelMask = 0;
+    const float lfoFreq = lfoHz(P[P_LFO_RATE], P[P_LFO_MODE]);
+    const int wave = P[P_LFO_WAVE];
+    const bool adv = P[P_LFO_MODE] != 0;
+    const float lfoNzA = 1.0f - std::exp(-2.0f * PI * 950.0f / sr);
+    const float lfoNzScale = std::sqrt(1.08f * (2.0f - lfoNzA) / maxf(lfoNzA, 1e-6f));
+    const float advLp2A = 1.0f - std::exp(-2.0f * PI * 680.0f / sr);
+    const bool smoothAdvMod = adv && wave != LW_RANDOM && wave != LW_NOISE;
+    const double dt1 = 1.0 / (double)sr;
+    const double dph = (double)lfoFreq * dt1;
+    const double wcTri = adv ? 2.0 * 3.14159265358979323846 * 75.0 : 1e12;
+    const double wcMod = (adv && wave != LW_RANDOM) ? wcTri : 1e12;
+    const bool filterMod = wave != LW_NOISE && wave != LW_TRI;
+    const float triGain = adv ? 1.80f : 1.82f;
+    const float triOff = adv ? 0.0f : 0.42f;
+    static constexpr double LFO_RND_GAIN = 1.68, LFO_RND_BIAS = 0.035;
+    double modC1 = 0.0;
+    if (wave == LW_SAW)
+        modC1 = 2.76;
+    if (wave == LW_REVSAW)
+        modC1 = -2.78;
+    double modC0 = wave == LW_REVSAW ? 1.44 : -1.38;
+    if (wave == LW_RANDOM)
+        modC0 = LFO_RND_GAIN * (double)lfoHeld + LFO_RND_BIAS;
+    double ph = (double)lfoPh;
+    double yTri = (double)lfoTriState, yMod = (double)lfoModState;
+
     /* single shared SH-01A noise generator across all voices: 3-pole TPT bandlimit (~14.2/16.0 kHz) running at >= 88.2 kHz
      * matches hardware VARIATION/ORIGINAL HF rolloff (probe_23) while staying strictly sample-rate invariant (44.1..192 kHz)
      * with zero ultrasonic softKnee compression. */
@@ -1734,6 +1701,69 @@ void Engine::chunk()
     const float gpA = 1.0f - std::exp(-2.0f * PI * 1280.0f / fsNz);
     const float gpB = 1.0f - std::exp(-2.0f * PI * 1980.0f / fsNz);
     for (int s = 0; s < CH; s++) {
+        lfoNz = flushDn(lfoNz + (rndF(lfoSeed) * lfoNzScale - lfoNz) * lfoNzA);
+        double nxt = 1.0;
+        if (ph < 0.75)
+            nxt = 0.75;
+        if (ph < 0.50)
+            nxt = 0.50;
+        if (ph < 0.25)
+            nxt = 0.25;
+        const double span = nxt - ph;
+        const bool hitBp = dph >= span;
+        const double seg1 = hitBp ? span : dph;
+        const double pMid = hitBp ? nxt : ph + dph;
+        const double h1 = (seg1 / dph) * dt1;
+        double accTri = 0.0, accMod = 0.0;
+        stepCvLpfLinear(yTri, lfoTriAt(ph), lfoTriAt(pMid), h1, wcTri, accTri);
+        if (filterMod) {
+            double seg1C0 = modC0;
+            if (wave == LW_SQUARE)
+                seg1C0 = ph < 0.50 ? 0.985 : -1.035;
+            stepCvLpfLinear(yMod, seg1C0 + modC1 * ph, seg1C0 + modC1 * pMid, h1, wcMod, accMod);
+        }
+        double pNext = pMid;
+        if (hitBp) {
+            if (nxt == 0.50)
+                lfoRelMask |= static_cast<uint16_t>(1u << s);
+            if (nxt >= 1.0) {
+                lfoTrigMask |= static_cast<uint16_t>(1u << s);
+                lfoHeld = rndF(lfoSeed);
+                if (wave == LW_RANDOM)
+                    modC0 = LFO_RND_GAIN * (double)lfoHeld + LFO_RND_BIAS;
+            }
+            const double pStart2 = nxt >= 1.0 ? 0.0 : nxt;
+            const double seg2 = dph - seg1;
+            pNext = pStart2 + seg2;
+            if (seg2 > 0.0) {
+                const double h2 = dt1 - h1;
+                stepCvLpfLinear(yTri, lfoTriAt(pStart2), lfoTriAt(pNext), h2, wcTri, accTri);
+                if (filterMod) {
+                    double seg2C0 = modC0;
+                    if (wave == LW_SQUARE)
+                        seg2C0 = pStart2 < 0.50 ? 0.985 : -1.035;
+                    stepCvLpfLinear(yMod, seg2C0 + modC1 * pStart2, seg2C0 + modC1 * pNext, h2, wcMod, accMod);
+                }
+            }
+        }
+        ph = pNext >= 1.0 ? pNext - 1.0 : pNext;
+        float triVal = flushDn((float)(accTri * (double)sr));
+        if (adv) {
+            lfoTriLp2 = flushDn(lfoTriLp2 + (triVal - lfoTriLp2) * advLp2A);
+            triVal = lfoTriLp2;
+        }
+        lfoTriBuf[s] = triVal;
+        float modVal = flushDn((float)(accMod * (double)sr));
+        if (wave == LW_TRI)
+            modVal = flushDn(triGain * triVal - triOff);
+        if (smoothAdvMod && wave != LW_TRI) {
+            lfoModLp2 = flushDn(lfoModLp2 + (modVal - lfoModLp2) * advLp2A);
+            modVal = lfoModLp2;
+        }
+        if (wave == LW_NOISE)
+            modVal = 1.85f * softT((lfoNz + 0.08f) * (1.0f / 1.85f));
+        lfoModBuf[s] = modVal;
+
         float nz = 0.0f;
         for (int q = 0; q < osNz; q++) {
             float raw = rndF(nzSeed) * nzGain;
@@ -1753,13 +1783,29 @@ void Engine::chunk()
             nzBuf[(s * osNz + q) * os / osNz] = nz;
         }
     }
+    lfoPh = (float)ph;
+    lfoTriState = flushDn((float)yTri);
+    lfoTri = lfoTriBuf[CH - 1];
+    lfoMod = lfoModBuf[CH - 1];
+    const float phEnd = lfoPh;
+    switch (wave) {
+    case LW_SAW: lfoOut = 2.0f * phEnd - 1.0f; break;
+    case LW_REVSAW: lfoOut = 1.0f - 2.0f * phEnd; break;
+    case LW_SQUARE: lfoOut = phEnd < 0.5f ? 1.0f : -1.0f; break;
+    case LW_RANDOM: lfoOut = lfoHeld; break;
+    case LW_NOISE: lfoOut = clampf(lfoNz * 1.3f, -1.0f, 1.0f); break;
+    default: lfoOut = (float)lfoTriAt(phEnd); break;
+    }
+    lfoModState = flushDn((float)yMod);
+    if (wave == LW_NOISE)
+        lfoModState = lfoMod;
+    if (wave == LW_TRI)
+        lfoModState = flushDn(triGain * lfoTriState - triOff);
     nzLp1 = flushDn(nzLp1);
     nzIc1 = flushDn(nzIc1);
     nzIc2 = flushDn(nzIc2);
     nzPinkA = flushDn(nzPinkA);
     nzPinkB = flushDn(nzPinkB);
-    const bool lfoHigh = lfoPh < 0.5f;
-    lfoPrevHigh = lfoHigh;
     analogTime += dt;
     if (unison.model)
         thermal = 0.25f * openam_unison::wander(VOICE_POOL, 0.15 * analogTime);

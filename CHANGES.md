@@ -3,6 +3,9 @@
 The newest first. To release a new version: raise the number in VERSION, put its notes here under
 "## <the new number>", and push a tag `v<the new number>` to run the GitHub release workflow.
 
+## 0.7.11
+- Hardware-calibrated SH-01A fast LFO and dynamic IR3109 ladder physics: per-sample sub-sample LFO integration across all six waveforms (ORIGINAL up to 35.86 Hz and ADVANCED audio-rate up to 143.33 Hz with 2-pole CV-bus smoothing, unattenuated ADVANCED RANDOM steps, and ~950 Hz audio-rate NOISE LFO), per-sample exponential V/Oct VCO FM and triangle-bus LFO PWM, 0.75 ms BA662 VCA gate attack, near-Hopf self-oscillation startup bloom, oversampled IR3109 cutoff substep interpolation, and 2-octave (+2400 cents) BENDER VCO calibration.
+
 ## 0.7.10
 - Package Standalone alongside VST3/AU across Windows, macOS Universal, and Linux release archives.
 

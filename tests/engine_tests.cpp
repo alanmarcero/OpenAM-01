@@ -824,7 +824,7 @@ int main(int argc, char **argv)
         CHECK(std::fabs(1200.0f * std::log2(fRng2 / fBase)) < 5.0f, "VCF Kybd wrongly tracked VCO Range (%.1f -> %.1f)", fBase, fRng2);
         CHECK(std::fabs(1200.0f * std::log2(fBnd / fBase)) < 5.0f, "VCF Kybd wrongly tracked BendVCO (%.1f -> %.1f)", fBase, fBnd);
 
-        /* BENDER VCO 255 with a full bend gives the maximum of 1200 cents (SH-101 manual p.31) */
+        // Hardware-verified SH-01A BENDER VCO at 255 bends +2400 cents (2 octaves, C4 -> C6 1046.5 Hz).
         {
             Engine e;
             e.prepare(44100.0);
@@ -833,7 +833,7 @@ int main(int argc, char **argv)
             e.noteOn(60);
             auto b = renderBuf(e, 44100.0f, 0.3f);
             float f = peakHzOf(b, (int)(0.1f * 44100), (int)(0.3f * 44100), 44100.0f, 300.0f, 1500.0f);
-            CHECK(std::fabs(1200.0f * std::log2(f / 523.25f)) < 5.0f, "BENDER VCO 255 full bend: %.1f Hz, want C5 523.3", f);
+            CHECK(std::fabs(1200.0f * std::log2(f / 1046.50f)) < 5.0f, "BENDER VCO 255 full bend: %.1f Hz, want C6 1046.5", f);
         }
 
         /* VCF high-cutoff ceiling (Probe 21b): Cut=255 + Env=255 + Res=255 produces NO phantom audible self-oscillation */
@@ -1764,6 +1764,71 @@ int main(int argc, char **argv)
             };
             const float cents = 1200.0f * std::log2(glided(255) / glided(0));
             CHECK(std::fabs(cents) < 0.5f, "AM01-c3 @%g: PORTA TIME 255 from key 60 to 96 stops %+.2f cent off", sr, cents);
+        }
+
+        // AM01-18: per-sample fast LFO VCO FM preserves center pitch without chunk-rate linear-Hz upward drift.
+        {
+            auto lfoVcoCenterHz = [](int lfoMode, int lfoWave, int vcoMod) {
+                Engine e;
+                e.prepare(44100.0);
+                e.setVintageDriftScale(0.0f);
+                e.setPatch(patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_LFO_MODE, lfoMode},
+                                      {P_LFO_RATE, 255}, {P_LFO_WAVE, lfoWave}, {P_VCO_MOD, vcoMod},
+                                      {P_ENV_S, 255}}));
+                e.noteOn(60);
+                const auto b = renderBuf(e, 44100.0f, 0.85f);
+                return peakHzOf(b, (int)(0.10f * 44100), (int)(0.82f * 44100), 44100.0f, 180.0f, 360.0f);
+            };
+            const float fDry = lfoVcoCenterHz(1, LW_TRI, 0);
+            const float fAdvTri = lfoVcoCenterHz(1, LW_TRI, 96);
+            const float fAdvSaw = lfoVcoCenterHz(1, LW_SAW, 96);
+            CHECK(std::fabs(1200.0f * std::log2(fAdvTri / fDry)) < 3.0f &&
+                      std::fabs(1200.0f * std::log2(fAdvSaw / fDry)) < 3.0f,
+                  "AM01-18: fast ADV LFO FM shifted center pitch (dry=%.2f tri=%.2f saw=%.2f Hz)",
+                  fDry, fAdvTri, fAdvSaw);
+        }
+
+        // AM01-19: BENDER VCO > 0 overrides the default 2-semitone keyboard fallback while still honoring explicit != 2 overrides.
+        {
+            auto bentHz = [](int bendVco, int overrideSt) {
+                Engine e;
+                e.prepare(44100.0);
+                e.setPitchBendRangeOverride(overrideSt);
+                e.setPatch(patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 255}, {P_BEND_VCO, bendVco}, {P_ENV_S, 255}}));
+                e.bend(1.0f);
+                e.noteOn(48);
+                const auto b = renderBuf(e, 44100.0f, 0.30f);
+                return peakHzOf(b, (int)(0.10f * 44100), (int)(0.28f * 44100), 44100.0f, 100.0f, 900.0f);
+            };
+            const float fFallback2 = bentHz(0, 2);
+            const float fSliderHalf = bentHz(128, 2);
+            const float fExplicit7 = bentHz(128, 7);
+            CHECK(std::fabs(1200.0f * std::log2(fFallback2 / 146.83f)) < 8.0f &&
+                      1200.0f * std::log2(fSliderHalf / 130.81f) > 1200.0f &&
+                      std::fabs(1200.0f * std::log2(fExplicit7 / 196.00f)) < 8.0f,
+                  "AM01-19: BENDER VCO / override mismatch (fb2=%.2f half=%.2f exp7=%.2f Hz)",
+                  fFallback2, fSliderHalf, fExplicit7);
+        }
+
+        // AM01-20: ADVANCED RANDOM bypasses the 75 Hz CV-bus LPF at 143.3 Hz, and LW_NOISE modulates VCF at audio rate.
+        {
+            auto vcfModHfRms = [](int lfoMode, int lfoWave, int vcfMod) {
+                Engine e;
+                e.prepare(44100.0);
+                e.setPatch(patchWith({{P_MIX_SAW, 255}, {P_VCF_FREQ, 96}, {P_VCF_RES, 192}, {P_VCF_ENV, 0},
+                                      {P_VCF_KYBD, 0}, {P_LFO_MODE, lfoMode}, {P_LFO_RATE, 255},
+                                      {P_LFO_WAVE, lfoWave}, {P_VCF_MOD, vcfMod}, {P_ENV_S, 255}}));
+                e.setParam(P_VCF_HPF, 240);
+                e.noteOn(36);
+                const auto b = renderBuf(e, 44100.0f, 0.70f);
+                return rmsSlice(b, (int)(0.10f * 44100), (int)(0.68f * 44100));
+            };
+            const float hfStatic = vcfModHfRms(1, LW_RANDOM, 0);
+            const float hfAdvRnd = vcfModHfRms(1, LW_RANDOM, 160);
+            const float hfOrigNz = vcfModHfRms(0, LW_NOISE, 160);
+            CHECK(hfAdvRnd > hfStatic * 8.0f && hfOrigNz > hfStatic * 4.0f,
+                  "AM01-20: fast ADV RANDOM or LW_NOISE VCF HF energy too weak (static=%.5f rnd=%.5f nz=%.5f)",
+                  hfStatic, hfAdvRnd, hfOrigNz);
         }
     }
 

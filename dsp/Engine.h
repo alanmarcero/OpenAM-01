@@ -116,6 +116,7 @@ private:
         float envOvs = 0.0f, amp = 0.0f;             /* fast-attack IR3R01 overshoot, the GATE's level */
         uint8_t stage = 0;
         float f[4] = {};
+        float prevG = -1.0f;
         float hp1 = 0.0f, hp2 = 0.0f;
         HalfBand os1, os2;
         int osLast = 0;                              // the oversampling factor of the last sample
@@ -165,9 +166,9 @@ private:
     bool hasLastPitch = false;
     /* the LFO */
     float lfoPh = 0.0f, lfoHeld = 0.0f, lfoOut = 0.0f, lfoTri = 0.0f, lfoMod = 0.0f, lfoNz = 0.0f;
-    float lfoTriState = 0.0f, lfoModState = 0.0f;
-    bool lfoWrapped = false, lfoPrevHigh = true;
-    int lfoTrigAt = -1, lfoRelAt = -1;
+    float lfoTriState = 0.0f, lfoModState = 0.0f, lfoTriLp2 = 0.0f, lfoModLp2 = 0.0f, lfoTriPrev = 0.0f;
+    float lfoTriBuf[CH] = {}, lfoModBuf[CH] = {};
+    uint16_t lfoTrigMask = 0, lfoRelMask = 0;
     /* the clock */
     double pos = 0.0;
     float bpmCur = 120.0f;
@@ -234,7 +235,6 @@ private:
     float vcfBaseOct(const Voice &v) const;
     void snapKnobs();
     void clockChunk();
-    void lfoChunk();
     void chunk();
     void voiceChunk(Voice &v, float *L, float *R);
 };
